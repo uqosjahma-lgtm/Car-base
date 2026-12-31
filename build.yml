@@ -1,29 +1,52 @@
-name: Build APK
-on: [push, workflow_dispatch]
+name: Build Car Base APK
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
 
 jobs:
-  android:
+  build:
     runs-on: ubuntu-latest
-    container: barichello/godot-ci:4.3
+    container:
+      image: barichello/godot-ci:4.3
+
     env:
       GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/debug.keystore
       GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
       GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Setup
         run: |
-          mkdir -p ~/.local/share/godot ~/.config/godot
-          cp -r /root/.local/share/godot/. ~/.local/share/godot/
-          cp -r /root/.config/godot/. ~/.config/godot/
-          keytool -genkeypair -keystore /tmp/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug"
-      - name: Export
+          mkdir -p \~/.local/share/godot \~/.config/godot
+          cp -r /root/.local/share/godot/. \~/.local/share/godot/ || true
+          cp -r /root/.config/godot/. \~/.config/godot/ || true
+
+          keytool -genkeypair \
+            -keystore /tmp/debug.keystore \
+            -storepass android \
+            -keypass android \
+            -alias androiddebugkey \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Godot,C=US"
+
+      - name: Export APK
         run: |
           mkdir -p build
           godot --headless --import
-          godot --headless --export-debug "Android" build/metro-city.apk
-          test -f build/metro-city.apk
-      - uses: actions/upload-artifact@v4
+          godot --headless --export-debug "Android" build/Car-Base.apk
+          ls -lh build/
+          test -f build/Car-Base.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
-          name: metro-city-apk
-          path: build/metro-city.apk
+          name: Car-Base-APK
+          path: build/Car-Base.apk
+          retention-days: 30
