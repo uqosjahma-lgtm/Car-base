@@ -1,11 +1,9 @@
 config_version=5
 
 [application]
-
-config/name="Car-base"
+config/name="METRO CITY Clean"
 run/main_scene="res://main.tscn"
-config/features=PackedStringArray("4.3", "Mobile")
 
 [rendering]
-
-renderer/rendering_method="mobile"
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
