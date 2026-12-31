@@ -8,22 +8,36 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container:
-      image: barichello/godot-ci:4.3
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Android SDK & Keystore
-        run: |
-          mkdir -p \~/.local/share/godot \~/.config/godot
-          cp -r /root/.local/share/godot/. \~/.local/share/godot/ || true
-          cp -r /root/.config/godot/. \~/.config/godot/ || true
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
 
-          # إنشاء Keystore
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Build Tools
+        run: |
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          yes | sdkmanager --licenses
+
+      - name: Download Godot
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          mv Godot_v4.3-stable_linux.x86_64 godot
+          chmod +x godot
+
+      - name: Create Debug Keystore
+        run: |
           keytool -genkeypair \
-            -keystore /tmp/debug.keystore \
+            -keystore debug.keystore \
             -storepass android \
             -keypass android \
             -alias androiddebugkey \
@@ -32,32 +46,23 @@ jobs:
             -validity 10000 \
             -dname "CN=Android Debug,O=Godot,C=US"
 
-          # إعداد متغيرات البيئة
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=/tmp/debug.keystore" >> $GITHUB_ENV
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> $GITHUB_ENV
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> $GITHUB_ENV
-
       - name: Export APK
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
           mkdir -p build
-          
-          # استيراد المشروع
-          godot --headless --import || true
-          
-          # محاولة التصدير
-          godot --headless --export-debug "Android" build/Car-Base.apk
-          
-          # عرض الملفات للتأكد
-          ls -la build/ || true
-          find . -name "*.apk" || true
+          ./godot --headless --import || true
+          ./godot --headless --export-debug "Android" build/Car-Base.apk
+          ls -lh build/ || true
+          find . -name "*.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Car-Base-APK
-          path: |
-            build/*.apk
-            **/*.apk
-          retention-days: 15
+          path: build/*.apk
+          retention-days: 14
           if-no-files-found: warn
