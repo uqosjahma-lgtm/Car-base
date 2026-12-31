@@ -3,6 +3,8 @@ name: Build Car Base APK
 on:
   push:
     branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
   workflow_dispatch:
 
 jobs:
@@ -22,9 +24,15 @@ jobs:
 
       - name: Setup
         run: |
-          mkdir -p \~/.local/share/godot \~/.config/godot
-          cp -r /root/.local/share/godot/. \~/.local/share/godot/ || true
-          cp -r /root/.config/godot/. \~/.config/godot/ || true
+          mkdir -p "$HOME/.local/share/godot" "$HOME/.config/godot"
+          cp -a /root/.local/share/godot/. "$HOME/.local/share/godot/"
+          cp -a /root/.config/godot/. "$HOME/.config/godot/"
+
+          test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
+          test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_release.apk"
+          test -f "$HOME/.config/godot/editor_settings-4.3.tres"
+          test -x /usr/lib/jvm/java-17-openjdk-amd64/bin/java
+          test -d /usr/lib/android-sdk
 
           keytool -genkeypair \
             -keystore /tmp/debug.keystore \
@@ -42,7 +50,7 @@ jobs:
           godot --headless --import
           godot --headless --export-debug "Android" build/Car-Base.apk
           ls -lh build/
-          test -f build/Car-Base.apk
+          test -s build/Car-Base.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
