@@ -8,6 +8,8 @@ var env := Environment.new()
 var noise := FastNoiseLite.new()
 var land := StandardMaterial3D.new()
 var sea: MeshInstance3D
+var mirror := SubViewport.new()
+var mirror_cam := Camera3D.new()
 const SEA := 6.0
 var chunks := {}  # Vector2i -> MeshInstance3D
 const CHUNK := 1600.0
@@ -36,12 +38,14 @@ func _ready() -> void:
 	_effects()
 	for i in 8:
 		_spawn_target()
+	_polish(plane)
 	add_child(cam)
+	cam.near = 1.0  # يمنع ارتعاش الماء مع الأرض
 	cam.far = 8000.0
 	cam.current = true
 	_reset()
 	hud.toggled.connect(_toggle)
-	_toggle(0, true)
+	_toggle(0, false)
 	_toggle(1, true)
 
 func _mat(c: Color) -> StandardMaterial3D:
@@ -93,6 +97,7 @@ func _world() -> void:
 	add_child(we)
 	sun.rotation_degrees = Vector3(-8, 160, 0)
 	sun.shadow_enabled = true
+	sun.shadow_blur = 2.0
 	sun.light_color = Color(1.0, 0.66, 0.38)
 	sun.light_energy = 1.4
 	sun.directional_shadow_max_distance = 250.0
@@ -105,7 +110,8 @@ func _world() -> void:
 
 func _toggle(id: int, on: bool) -> void:
 	if id == 0:
-		probe.visible = on
+		mirror.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+		sea.material_override.set_shader_parameter("reflect_amount", 1.0 if on else 0.0)
 	elif id == 1:
 		env.fog_sun_scatter = 0.6 if on else 0.0
 
@@ -154,6 +160,7 @@ func _physics_process(delta: float) -> void:
 	var far: Vector3 = cam.position + sun.basis.z * 1000.0
 	var uv: Vector2 = cam.unproject_position(far) / get_viewport().get_visible_rect().size
 	hud.set_sun(uv, not cam.is_position_behind(far))
+	_mirror()
 	hud.show_data(speed * 3.6, plane.position.y, plane.basis, throttle, stalled)
 
 func _init_terrain() -> void:
@@ -210,7 +217,11 @@ func _chunk(k: Vector2i) -> MeshInstance3D:
 			var h := _height(p.x, p.y)
 			var c := Color(0.76, 0.66, 0.44).lerp(Color(0.25, 0.33, 0.13), smoothstep(10.0, 25.0, h))
 			c = c.lerp(Color(0.45, 0.35, 0.26), smoothstep(40.0, 160.0, h))
-			st.set_color(c.lerp(Color(0.92, 0.9, 0.88), smoothstep(230.0, 300.0, h)))
+			# إطباق محيطي مخبوز: المنخفضات أغمق
+			var around := (_height(p.x + 90, p.y) + _height(p.x - 90, p.y) + _height(p.x, p.y + 90) + _height(p.x, p.y - 90)) / 4.0
+			var ao := clampf(1.0 - (around - h) * 0.03, 0.45, 1.0)
+			c = c.lerp(Color(0.92, 0.9, 0.88), smoothstep(230.0, 300.0, h))
+			st.set_color(Color(c.r * ao, c.g * ao, c.b * ao))
 			st.add_vertex(Vector3(p.x, h, p.y))
 	var n := CELLS + 1
 	for z in CELLS:
@@ -235,19 +246,19 @@ func _effects() -> void:
 	puff.fill_to = Vector2(0.5, 0.0)
 	var sh := Shader.new()
 	sh.code = """shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
 uniform vec3 tint : source_color;
 uniform float power = 1.0;
 varying float t;
 void vertex() { t = VERTEX.y + 0.5; }
 void fragment() {
-	float soft = pow(abs(dot(normalize(NORMAL), VIEW)), 1.5);
-	ALBEDO = tint;
-	ALPHA = soft * pow(1.0 - clamp(t, 0.0, 1.0), 1.3) * power * (0.9 + 0.1 * sin(TIME * 60.0 + t * 20.0));
+	float soft = pow(abs(dot(normalize(NORMAL), VIEW)), 0.8);
+	ALBEDO = mix(vec3(1.0, 0.95, 0.8), tint, smoothstep(0.0, 0.35, t));
+	ALPHA = soft * pow(1.0 - clamp(t, 0.0, 1.0), 1.3) * power * 1.3 * (0.9 + 0.1 * sin(TIME * 60.0 + t * 20.0));
 }"""
 	for x in [-0.6, 0.6]:
-		var nozzle := Vector3(x, 0.3, 8.2)
-		for cfg in [[0.5, 1.0, Color(1.0, 0.4, 0.08)], [0.27, 0.55, Color(0.55, 0.7, 1.0)]]:
+		var nozzle := Vector3(x, 0.66, 6.9)
+		for cfg in [[0.6, 1.0, Color(1.0, 0.3, 0.02)], [0.38, 0.55, Color(0.45, 0.65, 1.0)]]:
 			var m := CylinderMesh.new()
 			m.top_radius = 0.02
 			m.bottom_radius = cfg[0]
@@ -265,13 +276,14 @@ void fragment() {
 			flames.append([mi, nozzle, cfg[1]])
 		_ribbon(nozzle + Vector3(0, 0, 3), 0.5, Color(0.35, 0.32, 0.3, 0.22))
 	for x in [-6.6, 6.6]:
-		_ribbon(Vector3(x, 0.6, 3.5), 0.18, Color(1, 1, 1, 0.5))
+		_ribbon(Vector3(x, 0.6, 3.5), 0.15, Color(1, 1, 1, 0.3))
 
 func _ribbon(offset: Vector3, width: float, c: Color) -> void:
 	var r := Trail.new()
 	r.width = width
 	r.color = c
 	add_child(r)
+	r.length = 22
 	ribbons.append([r, offset])
 
 func _update_effects(boost: bool, delta: float) -> void:
@@ -370,3 +382,25 @@ func _init_sea() -> void:
 	m.shader = load("res://water.gdshader")
 	m.set_shader_parameter("waves", wave)
 	sea.material_override = m
+	sea.layers = 2  # لا يظهر الماء داخل انعكاسه
+	mirror.size = Vector2i(640, 360)
+	add_child(mirror)
+	mirror.add_child(mirror_cam)
+	mirror_cam.cull_mask = 0xFFFFF & ~2
+	mirror_cam.far = 8000.0
+	m.set_shader_parameter("mirror", mirror.get_texture())
+
+func _mirror() -> void:
+	var flip := Basis.from_scale(Vector3(1, -1, 1))
+	var b := cam.global_basis
+	var p := cam.global_position
+	p.y = 2.0 * SEA - p.y
+	mirror_cam.global_transform = Transform3D(Basis(flip * b.x, -(flip * b.y), flip * b.z), p)
+	mirror_cam.fov = cam.fov
+
+func _polish(root: Node) -> void:
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			var m = mi.get_active_material(s)
+			if m is StandardMaterial3D:
+				m.roughness = clampf(m.roughness, 0.25, 0.55)

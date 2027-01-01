@@ -3,7 +3,7 @@ extends CanvasLayer
 signal toggled(id: int, on: bool)
 
 const NAMES := ["REFLECT", "RAYS", "BLUR"]
-var states := [true, true, true]
+var states := [false, true, true]
 var fingers := {}  # finger -> {role, start, pos}
 var data := {"spd": 0.0, "alt": 0.0, "b": Basis.IDENTITY, "thr": 0.0, "stall": false}
 var draw := Control.new()
@@ -35,6 +35,7 @@ void fragment() {
 		c += vec3(1.0, 0.85, 0.6) * light / 16.0 * rays;
 	}
 	c = (c - 0.5) * 1.08 + 0.5;
+	c = mix(vec3(dot(c, vec3(0.299, 0.587, 0.114))), c, 1.12);
 	float vig = 1.0 - smoothstep(0.35, 0.85, distance(SCREEN_UV, vec2(0.5))) * 0.35;
 	COLOR = vec4(c * vec3(1.06, 1.0, 0.92) * vig, 1.0);
 }"""
@@ -42,7 +43,7 @@ void fragment() {
 	rect.material = fx
 	for n in [rect, draw]:
 		add_child(n)
-		n.set_anchors_preset(Control.PRESET_FULL_RECT)
+		n.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		n.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	draw.draw.connect(_paint)
 
