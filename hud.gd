@@ -10,10 +10,10 @@ var draw := Control.new()
 var ammo := 8
 var cd := 0.0
 var info := {}
-const EXTRA := {"flare": Vector2(-470, -370), "wpn": Vector2(-290, -540)}
 var fx := ShaderMaterial.new()
 
 func _ready() -> void:
+	layer = 2
 	var rect := ColorRect.new()
 	var sh := Shader.new()
 	sh.code = """shader_type canvas_item;
@@ -52,23 +52,57 @@ void fragment() {
 func _size() -> Vector2:
 	return draw.size
 
+func _scale() -> float:
+	var s := _size()
+	return clampf(minf(s.x / 1280.0, s.y / 720.0), 0.65, 1.4)
+
+func _safe_bounds() -> Rect2:
+	var s := _size()
+	var margin := 20.0 * _scale()
+	if OS.has_feature("mobile"):
+		var screen := DisplayServer.screen_get_size()
+		var safe := DisplayServer.get_display_safe_area()
+		if screen.x > 0 and screen.y > 0 and safe.size.x > 0 and safe.size.y > 0:
+			var scale_to_view := s / Vector2(screen)
+			var mapped := Rect2(Vector2(safe.position) * scale_to_view, Vector2(safe.size) * scale_to_view)
+			return Rect2(mapped.position + Vector2(margin, margin), mapped.size - Vector2(margin * 2.0, margin * 2.0))
+	return Rect2(Vector2(margin, margin), s - Vector2(margin * 2.0, margin * 2.0))
+
 func _boost_pos() -> Vector2:
-	return Vector2(_size().x - 110, _size().y - 370)
+	var safe := _safe_bounds()
+	return Vector2(safe.end.x - 56.0 * _scale(), safe.end.y - 92.0 * _scale())
 
 func _fire_pos() -> Vector2:
-	return Vector2(_size().x - 290, _size().y - 370)
+	var safe := _safe_bounds()
+	return Vector2(safe.end.x - 168.0 * _scale(), safe.end.y - 92.0 * _scale())
+
+func _extra_pos(key: String) -> Vector2:
+	var safe := _safe_bounds()
+	if key == "reload":
+		return Vector2(maxf(safe.position.x + 52.0 * _scale(), _size().x / 2.0 - 178.0 * _scale()), safe.end.y - 92.0 * _scale())
+	var offset := 280.0 if key == "wpn" else 392.0
+	return Vector2(safe.end.x - offset * _scale(), safe.end.y - 92.0 * _scale())
+
+func _pause_rect() -> Rect2:
+	var safe := _safe_bounds()
+	var scale := _scale()
+	return Rect2(Vector2(safe.end.x - 72.0 * scale, safe.position.y + 8.0 * scale), Vector2(56.0, 48.0) * scale)
 
 func set_weapon(a: int, c: float) -> void:
 	ammo = a
 	cd = c
 
 func _toggle_rect(i: int) -> Rect2:
-	return Rect2(_size().x - 190, 20 + i * 70, 170, 58)
+	var safe := _safe_bounds()
+	var scale := _scale()
+	return Rect2(Vector2(safe.end.x - 218.0 * scale, safe.position.y + 8.0 * scale + i * 48.0 * scale), Vector2(140.0, 42.0) * scale)
 
 func _input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch:
 		if not e.pressed:
 			fingers.erase(e.index)
+			return
+		if get_tree().paused or _pause_rect().has_point(e.position):
 			return
 		for i in 3:
 			if _toggle_rect(i).has_point(e.position):
@@ -76,13 +110,16 @@ func _input(e: InputEvent) -> void:
 				toggled.emit(i, states[i])
 				return
 		var role := "left" if e.position.x < _size().x / 2 else "right"
-		if e.position.distance_to(_boost_pos()) < 80:
+		var radius := 52.0 * _scale()
+		if e.position.distance_to(_boost_pos()) < radius:
 			role = "boost"
-		if e.position.distance_to(_fire_pos()) < 80:
+		if e.position.distance_to(_fire_pos()) < radius:
 			role = "fire"
-		for k in EXTRA:
-			if e.position.distance_to(_size() + EXTRA[k]) < 80:
+		for k in ["flare", "wpn"]:
+			if e.position.distance_to(_extra_pos(k)) < radius:
 				role = k
+		if e.position.distance_to(_extra_pos("reload")) < radius:
+			role = "reload"
 		fingers[e.index] = {"role": role, "start": e.position, "pos": e.position}
 	elif e is InputEventScreenDrag and fingers.has(e.index):
 		fingers[e.index].pos = e.position
@@ -91,7 +128,7 @@ func _key(a: Key, b: Key) -> float:
 	return float(Input.is_key_pressed(b)) - float(Input.is_key_pressed(a))
 
 func read_input() -> Dictionary:
-	var r := {"yaw": _key(KEY_A, KEY_D), "throttle": _key(KEY_S, KEY_W), "roll": _key(KEY_LEFT, KEY_RIGHT), "pitch": _key(KEY_UP, KEY_DOWN), "boost": Input.is_key_pressed(KEY_SPACE), "fire": Input.is_key_pressed(KEY_F), "flare": Input.is_key_pressed(KEY_G), "wpn": Input.is_key_pressed(KEY_Q), "jet": Input.is_key_pressed(KEY_J)}
+	var r := {"yaw": _key(KEY_A, KEY_D), "throttle": _key(KEY_S, KEY_W), "roll": _key(KEY_LEFT, KEY_RIGHT), "pitch": _key(KEY_UP, KEY_DOWN), "boost": Input.is_key_pressed(KEY_SPACE), "fire": Input.is_key_pressed(KEY_F), "flare": Input.is_key_pressed(KEY_G), "wpn": Input.is_key_pressed(KEY_Q), "reload": Input.is_key_pressed(KEY_R), "jet": Input.is_key_pressed(KEY_J)}
 	for f in fingers.values():
 		var v: Vector2 = ((f.pos - f.start) / 100.0).limit_length(1.0)
 		if f.role == "left":
@@ -100,7 +137,7 @@ func read_input() -> Dictionary:
 		elif f.role == "right":
 			r.roll = v.x
 			r.pitch = v.y  # اسحب للأسفل لرفع المقدمة
-		elif EXTRA.has(f.role):
+		elif f.role == "flare" or f.role == "wpn" or f.role == "reload":
 			r[f.role] = true
 		elif f.role == "fire":
 			r.fire = true
@@ -117,19 +154,21 @@ func set_sun(uv: Vector2, ahead: bool) -> void:
 	fx.set_shader_parameter("sun", uv)
 	fx.set_shader_parameter("rays", 0.9 if ahead and states[1] else 0.0)
 
-func _text(p: Vector2, s: String, c := Color.WHITE) -> void:
-	draw.draw_string(ThemeDB.fallback_font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, c)
+func _text(p: Vector2, s: String, c := Color.WHITE, font_size := 30) -> void:
+	draw.draw_string(ThemeDB.fallback_font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, int(font_size * _scale()), c)
 
 func _paint() -> void:
 	var s := _size()
-	_text(Vector2(24, 50), "SPD %d km/h" % data.spd)
-	_text(Vector2(24, 90), "ALT %d m" % data.alt)
-	_text(Vector2(24, 130), "THR %d%%" % (data.thr * 100))
+	var safe := _safe_bounds()
+	var scale := _scale()
+	_text(safe.position + Vector2(4, 30 * scale), "SPD %d km/h" % data.spd)
+	_text(safe.position + Vector2(4, 66 * scale), "ALT %d m" % data.alt)
+	_text(safe.position + Vector2(4, 102 * scale), "THR %d%%" % (data.thr * 100))
 	if data.stall:
-		_text(Vector2(s.x / 2 - 50, 60), "STALL", Color.RED)
+		_draw_banner(Vector2(s.x / 2.0, safe.position.y + 178.0 * scale), "STALL", Color.RED)
 	# الأفق الصناعي
 	var b: Basis = data.b
-	var c := Vector2(s.x / 2, s.y - 110)
+	var c := Vector2(s.x / 2, safe.end.y - 105 * scale)
 	var roll := atan2(b.x.y, b.y.y)
 	var off := clampf(asin(clampf(-b.z.y, -1.0, 1.0)) * 90.0, -70.0, 70.0)
 	var dir := Vector2.from_angle(roll)
@@ -140,30 +179,49 @@ func _paint() -> void:
 	draw.draw_line(c - Vector2(30, 0), c + Vector2(30, 0), Color.YELLOW, 4)
 	for f in fingers.values():
 		if f.role == "left" or f.role == "right":
-			draw.draw_arc(f.start, 100, 0, TAU, 32, Color(1, 1, 1, 0.5), 3)
-			draw.draw_circle(f.start + (f.pos - f.start).limit_length(100), 34, Color(1, 1, 1, 0.5))
-	draw.draw_circle(_boost_pos(), 70, Color(1, 0.4, 0.1, 0.6))
-	_text(_boost_pos() + Vector2(-50, 10), "BOOST")
-	draw.draw_circle(_fire_pos(), 70, Color(0.8, 0.05, 0.05, 0.7 if cd == 0.0 and ammo > 0 else 0.3))
-	_text(_fire_pos() + Vector2(-42, -4), "FIRE")
+			draw.draw_arc(f.start, 72 * scale, 0, TAU, 32, Color(1, 1, 1, 0.5), 3 * scale)
+			draw.draw_circle(f.start + (f.pos - f.start).limit_length(72 * scale), 25 * scale, Color(1, 1, 1, 0.5))
+	_draw_action(_boost_pos(), "BOOST", Color(1, 0.4, 0.1, 0.6))
+	_draw_action(_fire_pos(), "FIRE", Color(0.8, 0.05, 0.05, 0.7 if cd == 0.0 and ammo > 0 else 0.3))
 	if info:
-		_text(_fire_pos() + Vector2(-42, 30), "x %d" % info.ammo)
-		_text(Vector2(24, 170), "%s | %s" % [info.jet, info.wpn])
-		_text(Vector2(24, 210), "HP %d   KILLS %s" % [info.hp, info.kills])
-		for k in EXTRA:
-			draw.draw_circle(s + EXTRA[k], 70, Color(0, 0, 0, 0.5))
-			var label: String = {"flare": "FLARE %d" % info.fl, "wpn": "WPN"}[k]
-			_text(s + EXTRA[k] + Vector2(-55, 10), label)
+		_text(_fire_pos() + Vector2(-30, 30) * scale, "x %d" % info.ammo, Color.WHITE, 20)
+		_text(safe.position + Vector2(4, 142 * scale), "%s | %s" % [info.jet, info.wpn], Color.WHITE, 24)
+		_text(safe.position + Vector2(4, 178 * scale), "HP %d   KILLS %s" % [info.hp, info.kills], Color.WHITE, 24)
+		_draw_action(_extra_pos("flare"), "FLARE %d" % info.fl, Color(0.9, 0.7, 0.1, 0.6))
+		_draw_action(_extra_pos("wpn"), "WPN", Color(0.2, 0.45, 0.8, 0.6))
+		_draw_action(_extra_pos("reload"), "LOAD", Color(0.25, 0.35, 0.45, 0.65))
 		for m in info.marks:
 			var col: Color = [Color.WHITE, Color.YELLOW, Color.RED][m[2]]
-			draw.draw_rect(Rect2(m[0] - Vector2(28, 28), Vector2(56, 56)), col, false, 3)
-			_text(m[0] + Vector2(-28, 60), "%d m" % m[1], col)
+			var pos: Vector2 = m[0]
+			if absf(pos.x - s.x / 2.0) < 150 * scale and pos.y < safe.position.y + 255 * scale:
+				pos.y = safe.position.y + 280 * scale
+			pos.x = clampf(pos.x, safe.position.x + 32 * scale, safe.end.x - 32 * scale)
+			pos.y = clampf(pos.y, safe.position.y + 280 * scale, safe.end.y - 150 * scale)
+			draw.draw_rect(Rect2(pos - Vector2(24, 24) * scale, Vector2(48, 48) * scale), col, false, 3 * scale)
+			_text(pos + Vector2(-24, 54) * scale, "%d m" % m[1], col, 22)
 			if m[2] == 2:
-				_text(m[0] + Vector2(-40, -38), "LOCK", col)
+				_text(pos + Vector2(-36, -34) * scale, "LOCK", col, 22)
 		if info.warn:
-			_text(Vector2(s.x / 2 - 120, 110), "MISSILE! FLARE", Color.RED)
+			_draw_banner(Vector2(s.x / 2.0, safe.position.y + 224.0 * scale), "MISSILE! FLARE", Color.RED)
+		elif info.reload > 0.0:
+			_draw_banner(Vector2(s.x / 2.0, safe.position.y + 224.0 * scale), "RELOADING", Color.YELLOW)
 	if cd > 0.0:
-		draw.draw_arc(_fire_pos(), 78, -PI / 2, -PI / 2 + TAU * cd / 0.5, 32, Color.WHITE, 5)
+		draw.draw_arc(_fire_pos(), 56 * scale, -PI / 2, -PI / 2 + TAU * cd / 0.5, 32, Color.WHITE, 4 * scale)
 	for i in 3:
-		draw.draw_rect(_toggle_rect(i), Color(0.1, 0.6, 0.2, 0.7) if states[i] else Color(0, 0, 0, 0.5))
-		_text(_toggle_rect(i).position + Vector2(12, 40), NAMES[i])
+		var rect := _toggle_rect(i)
+		draw.draw_rect(rect, Color(0.1, 0.6, 0.2, 0.7) if states[i] else Color(0, 0, 0, 0.5))
+		_text(rect.position + Vector2(10, 29) * scale, NAMES[i], Color.WHITE, 20)
+	draw.draw_rect(_pause_rect(), Color(0, 0, 0, 0.55))
+	_text(_pause_rect().position + Vector2(13, 33) * scale, "II", Color.WHITE, 22)
+
+func _draw_action(pos: Vector2, label: String, color: Color) -> void:
+	var radius := 42.0 * _scale()
+	draw.draw_circle(pos, radius, color)
+	_text(pos + Vector2(-radius * 0.75, 7 * _scale()), label, Color.WHITE, 17)
+
+func _draw_banner(center: Vector2, label: String, color: Color) -> void:
+	var scale := _scale()
+	var width := float(label.length()) * 14.0 * scale + 28.0 * scale
+	var rect := Rect2(center - Vector2(width / 2.0, 23.0 * scale), Vector2(width, 36.0 * scale))
+	draw.draw_rect(rect, Color(0.02, 0.02, 0.02, 0.72))
+	_text(Vector2(rect.position.x + 14 * scale, rect.position.y + 26 * scale), label, color, 24)
