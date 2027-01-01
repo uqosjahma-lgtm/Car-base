@@ -7,6 +7,8 @@ var probe := ReflectionProbe.new()
 var env := Environment.new()
 var noise := FastNoiseLite.new()
 var land := StandardMaterial3D.new()
+var sea: MeshInstance3D
+const SEA := 6.0
 var chunks := {}  # Vector2i -> MeshInstance3D
 const CHUNK := 1600.0
 const CELLS := 32
@@ -70,9 +72,15 @@ func _low_poly() -> void:
 
 func _world() -> void:
 	var sky := Sky.new()
-	var pano := PanoramaSkyMaterial.new()
-	pano.panorama = load("res://sky.hdr")
-	sky.sky_material = pano
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://sky.gdshader")
+	var n3 := NoiseTexture3D.new()
+	var fn := FastNoiseLite.new()
+	fn.frequency = 0.06
+	n3.noise = fn
+	n3.seamless = true
+	sm.set_shader_parameter("noise", n3)
+	sky.sky_material = sm
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
@@ -90,6 +98,7 @@ func _world() -> void:
 	sun.directional_shadow_max_distance = 250.0
 	add_child(sun)
 	_init_terrain()
+	_init_sea()
 	probe.size = Vector3(60, 40, 60)
 	probe.visible = false
 	plane.add_child(probe)
@@ -130,9 +139,10 @@ func _physics_process(delta: float) -> void:
 		plane.rotate(fwd.cross(Vector3.DOWN).normalized(), 0.5 * delta)
 	plane.position += vel * delta
 	plane.basis = plane.basis.orthonormalized()
-	if plane.position.y < _height(plane.position.x, plane.position.z) + 3.0:
+	if plane.position.y < _surface(plane.position.x, plane.position.z) + 3.0:
 		_reset()
 	_stream(1)
+	sea.position = Vector3(plane.position.x, SEA, plane.position.z)
 	_update_effects(i.boost, delta)
 	_weapons(i.fire, delta)
 	var target: Vector3 = plane.position - fwd * 30.0 + plane.basis.y * 8.0
@@ -152,6 +162,16 @@ func _init_terrain() -> void:
 	land.vertex_color_use_as_albedo = true
 	land.vertex_color_is_srgb = true
 	land.roughness = 0.85
+	var grain := NoiseTexture2D.new()
+	var gn := FastNoiseLite.new()
+	gn.frequency = 0.03
+	grain.noise = gn
+	grain.seamless = true
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(0.65, 0.65, 0.65))
+	ramp.set_color(1, Color.WHITE)
+	grain.color_ramp = ramp
+	land.albedo_texture = grain
 	var bump := FastNoiseLite.new()
 	var tex := NoiseTexture2D.new()
 	tex.noise = bump
@@ -164,7 +184,8 @@ func _init_terrain() -> void:
 	land.uv1_scale = Vector3.ONE * 0.01
 
 func _height(x: float, z: float) -> float:
-	return pow(maxf(noise.get_noise_2d(x, z) + 0.2, 0.0), 2.0) * 550.0
+	var v := noise.get_noise_2d(x, z) + 0.12
+	return pow(maxf(v, 0.0), 2.0) * 650.0 + minf(v, 0.0) * 250.0 + 8.0
 
 func _stream(budget: int) -> void:
 	var here := Vector2i(floori(plane.position.x / CHUNK), floori(plane.position.z / CHUNK))
@@ -187,7 +208,8 @@ func _chunk(k: Vector2i) -> MeshInstance3D:
 		for x in CELLS + 1:
 			var p := Vector2(k.x * CHUNK + x * step, k.y * CHUNK + z * step)
 			var h := _height(p.x, p.y)
-			var c := Color(0.25, 0.33, 0.13).lerp(Color(0.45, 0.35, 0.26), smoothstep(40.0, 160.0, h))
+			var c := Color(0.76, 0.66, 0.44).lerp(Color(0.25, 0.33, 0.13), smoothstep(10.0, 25.0, h))
+			c = c.lerp(Color(0.45, 0.35, 0.26), smoothstep(40.0, 160.0, h))
 			st.set_color(c.lerp(Color(0.92, 0.9, 0.88), smoothstep(230.0, 300.0, h)))
 			st.add_vertex(Vector3(p.x, h, p.y))
 	var n := CELLS + 1
@@ -274,7 +296,7 @@ func _weapons(fire: bool, delta: float) -> void:
 		cooldown = 0.5
 		wing = -wing
 		var m: Node3D = Missile.instantiate()
-		m.height_fn = _height
+		m.height_fn = _surface
 		m.vel = vel - plane.basis.z * 100.0
 		m.transform = plane.transform.translated_local(Vector3(4.0 * wing, -1.4, -1.0))
 		add_child(m)
@@ -283,7 +305,12 @@ func _weapons(fire: bool, delta: float) -> void:
 func _spawn_target() -> void:
 	var x := plane.position.x + randf_range(-900, 900)
 	var z := plane.position.z - randf_range(700, 2500)
-	var t := _part(_box(Vector3(14, 10, 14)), Vector3(x, _height(x, z) + 5.0, z), self, Color(0.85, 0.08, 0.05))
+	for k in 30:
+		if _height(x, z) > SEA + 4.0:
+			break
+		x = plane.position.x + randf_range(-900, 900)
+		z = plane.position.z - randf_range(700, 2500)
+	var t := _part(_box(Vector3(14, 10, 14)), Vector3(x, _surface(x, z) + 5.0, z), self, Color(0.85, 0.08, 0.05))
 	t.add_to_group("targets")
 
 func explode(at: Vector3) -> void:
@@ -305,20 +332,41 @@ func explode(at: Vector3) -> void:
 	ramp.set_color(0, Color(1.0, 0.8, 0.3))
 	ramp.set_color(1, Color(0.15, 0.12, 0.1, 0.0))
 	ramp.add_point(0.35, Color(1.0, 0.3, 0.05, 0.9))
-	var p := CPUParticles3D.new()
-	p.mesh = q
+	var tex := GradientTexture1D.new()
+	tex.gradient = ramp
+	var pm := ParticleProcessMaterial.new()
+	pm.spread = 180.0
+	pm.gravity = Vector3(0, 6, 0)
+	pm.initial_velocity_min = 8.0
+	pm.initial_velocity_max = 40.0
+	pm.scale_min = 0.6
+	pm.scale_max = 2.2
+	pm.color_ramp = tex
+	var p := GPUParticles3D.new()
+	p.process_material = pm
+	p.draw_pass_1 = q
 	p.position = at
 	p.one_shot = true
 	p.explosiveness = 0.95
-	p.amount = 40
+	p.amount = 80
 	p.lifetime = 1.4
-	p.spread = 180.0
-	p.gravity = Vector3(0, 6, 0)
-	p.initial_velocity_min = 8.0
-	p.initial_velocity_max = 35.0
-	p.scale_amount_min = 0.6
-	p.scale_amount_max = 2.2
-	p.color_ramp = ramp
+	p.visibility_aabb = AABB(Vector3(-80, -80, -80), Vector3(160, 160, 160))
 	add_child(p)
 	p.emitting = true
 	get_tree().create_timer(2.0).timeout.connect(p.queue_free)
+
+func _surface(x: float, z: float) -> float:
+	return maxf(_height(x, z), SEA)
+
+func _init_sea() -> void:
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(16000, 16000)
+	sea = _part(pm, Vector3(0, SEA, 0), self, Color.WHITE)
+	var wave := NoiseTexture2D.new()
+	wave.noise = FastNoiseLite.new()
+	wave.seamless = true
+	wave.as_normal_map = true
+	var m := ShaderMaterial.new()
+	m.shader = load("res://water.gdshader")
+	m.set_shader_parameter("waves", wave)
+	sea.material_override = m
