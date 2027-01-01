@@ -11,7 +11,16 @@ var chunks := {}  # Vector2i -> MeshInstance3D
 const CHUNK := 1600.0
 const CELLS := 32
 var sun := DirectionalLight3D.new()
-var trails: Array[CPUParticles3D] = []
+const Trail = preload("res://trail.gd")
+const Missile = preload("res://missile.tscn")
+var flames: Array = []  # [MeshInstance3D, nozzle, base_length]
+var ribbons: Array = []  # [trail, local_offset]
+var burn := 0.0
+var puff := GradientTexture2D.new()
+var ammo := 8
+var cooldown := 0.0
+var reload := 0.0
+var wing := 1.0
 var vel := Vector3(0, 0, -120)
 var throttle := 0.6
 
@@ -22,10 +31,9 @@ func _ready() -> void:
 		plane.add_child(load("res://f22.glb").instantiate())
 	else:
 		_low_poly()
-	for x in [-6.6, 6.6]:
-		_trail(Vector3(x, 0.6, 3.5), Color(1, 1, 1, 0.5), 0.25, 1.2)
-	for x in [-0.6, 0.6]:
-		_trail(Vector3(x, 0.3, 8.6), Color(1, 0.5, 0.15, 0.8), 0.6, 0.15)
+	_effects()
+	for i in 8:
+		_spawn_target()
 	add_child(cam)
 	cam.far = 8000.0
 	cam.current = true
@@ -86,27 +94,6 @@ func _world() -> void:
 	probe.visible = false
 	plane.add_child(probe)
 
-func _trail(pos: Vector3, c: Color, size: float, life: float) -> void:
-	var p := CPUParticles3D.new()
-	var q := QuadMesh.new()
-	q.size = Vector2(size, size)
-	var m := _mat(c)
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	q.material = m
-	p.mesh = q
-	p.position = pos
-	p.amount = 40
-	p.lifetime = life
-	p.local_coords = false
-	p.gravity = Vector3.ZERO
-	p.spread = 3.0
-	p.initial_velocity_min = 0.0
-	p.initial_velocity_max = 2.0
-	plane.add_child(p)
-	trails.append(p)
-
 func _toggle(id: int, on: bool) -> void:
 	if id == 0:
 		probe.visible = on
@@ -118,6 +105,8 @@ func _reset() -> void:
 	plane.basis = Basis.IDENTITY
 	vel = Vector3(0, 0, -120)
 	_stream(25)
+	for r in ribbons:
+		r[0].pts.clear()
 
 func _physics_process(delta: float) -> void:
 	var i: Dictionary = hud.read_input()
@@ -144,9 +133,8 @@ func _physics_process(delta: float) -> void:
 	if plane.position.y < _height(plane.position.x, plane.position.z) + 3.0:
 		_reset()
 	_stream(1)
-	for n in [2, 3]:
-		trails[n].emitting = throttle > 0.05
-		trails[n].scale_amount_max = 2.0 if i.boost else 1.0
+	_update_effects(i.boost, delta)
+	_weapons(i.fire, delta)
 	var target: Vector3 = plane.position - fwd * 30.0 + plane.basis.y * 8.0
 	# المسافة تُحسب نسبةً للطائرة حتى لا تتأخر الكاميرا عند السرعة
 	var offset := cam.position - (plane.position - vel * delta)
@@ -214,3 +202,123 @@ func _chunk(k: Vector2i) -> MeshInstance3D:
 	m.material_override = land
 	add_child(m)
 	return m
+
+func _effects() -> void:
+	var g := Gradient.new()
+	g.set_color(0, Color.WHITE)
+	g.set_color(1, Color(1, 1, 1, 0))
+	puff.gradient = g
+	puff.fill = GradientTexture2D.FILL_RADIAL
+	puff.fill_from = Vector2(0.5, 0.5)
+	puff.fill_to = Vector2(0.5, 0.0)
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+uniform vec3 tint : source_color;
+uniform float power = 1.0;
+varying float t;
+void vertex() { t = VERTEX.y + 0.5; }
+void fragment() {
+	float soft = pow(abs(dot(normalize(NORMAL), VIEW)), 1.5);
+	ALBEDO = tint;
+	ALPHA = soft * pow(1.0 - clamp(t, 0.0, 1.0), 1.3) * power * (0.9 + 0.1 * sin(TIME * 60.0 + t * 20.0));
+}"""
+	for x in [-0.6, 0.6]:
+		var nozzle := Vector3(x, 0.3, 8.2)
+		for cfg in [[0.5, 1.0, Color(1.0, 0.4, 0.08)], [0.27, 0.55, Color(0.55, 0.7, 1.0)]]:
+			var m := CylinderMesh.new()
+			m.top_radius = 0.02
+			m.bottom_radius = cfg[0]
+			m.height = 1.0
+			m.radial_segments = 12
+			m.cap_top = false
+			m.cap_bottom = false
+			var mat := ShaderMaterial.new()
+			mat.shader = sh
+			mat.set_shader_parameter("tint", cfg[2])
+			var mi := _part(m, nozzle, plane, Color.WHITE)
+			mi.material_override = mat
+			mi.rotation.x = PI / 2
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			flames.append([mi, nozzle, cfg[1]])
+		_ribbon(nozzle + Vector3(0, 0, 3), 0.5, Color(0.35, 0.32, 0.3, 0.22))
+	for x in [-6.6, 6.6]:
+		_ribbon(Vector3(x, 0.6, 3.5), 0.18, Color(1, 1, 1, 0.5))
+
+func _ribbon(offset: Vector3, width: float, c: Color) -> void:
+	var r := Trail.new()
+	r.width = width
+	r.color = c
+	add_child(r)
+	ribbons.append([r, offset])
+
+func _update_effects(boost: bool, delta: float) -> void:
+	burn = lerpf(burn, throttle * (1.6 if boost else 1.0), 1.0 - exp(-5.0 * delta))
+	for f in flames:
+		var ln: float = (0.4 + burn * 4.5) * f[2]
+		f[0].scale = Vector3(1, ln, 1)
+		f[0].position = f[1] + Vector3(0, 0, ln / 2.0)
+		f[0].material_override.set_shader_parameter("power", clampf(0.15 + burn, 0.0, 1.3))
+	for r in ribbons:
+		r[0].push(plane.transform * r[1])
+
+func _weapons(fire: bool, delta: float) -> void:
+	cooldown = maxf(cooldown - delta, 0.0)
+	if ammo < 8:
+		reload += delta
+		if reload >= 3.0:
+			ammo += 1
+			reload = 0.0
+	if fire and ammo > 0 and cooldown == 0.0:
+		ammo -= 1
+		cooldown = 0.5
+		wing = -wing
+		var m: Node3D = Missile.instantiate()
+		m.height_fn = _height
+		m.vel = vel - plane.basis.z * 100.0
+		m.transform = plane.transform.translated_local(Vector3(4.0 * wing, -1.4, -1.0))
+		add_child(m)
+	hud.set_weapon(ammo, cooldown)
+
+func _spawn_target() -> void:
+	var x := plane.position.x + randf_range(-900, 900)
+	var z := plane.position.z - randf_range(700, 2500)
+	var t := _part(_box(Vector3(14, 10, 14)), Vector3(x, _height(x, z) + 5.0, z), self, Color(0.85, 0.08, 0.05))
+	t.add_to_group("targets")
+
+func explode(at: Vector3) -> void:
+	for t in get_tree().get_nodes_in_group("targets"):
+		if t.global_position.distance_to(at) < 25.0:
+			t.remove_from_group("targets")
+			t.queue_free()
+			_spawn_target()
+	var q := QuadMesh.new()
+	q.size = Vector2(9, 9)
+	var m := _mat(Color.WHITE)
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = puff
+	q.material = m
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(1.0, 0.8, 0.3))
+	ramp.set_color(1, Color(0.15, 0.12, 0.1, 0.0))
+	ramp.add_point(0.35, Color(1.0, 0.3, 0.05, 0.9))
+	var p := CPUParticles3D.new()
+	p.mesh = q
+	p.position = at
+	p.one_shot = true
+	p.explosiveness = 0.95
+	p.amount = 40
+	p.lifetime = 1.4
+	p.spread = 180.0
+	p.gravity = Vector3(0, 6, 0)
+	p.initial_velocity_min = 8.0
+	p.initial_velocity_max = 35.0
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 2.2
+	p.color_ramp = ramp
+	add_child(p)
+	p.emitting = true
+	get_tree().create_timer(2.0).timeout.connect(p.queue_free)

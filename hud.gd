@@ -7,6 +7,8 @@ var states := [true, true, true]
 var fingers := {}  # finger -> {role, start, pos}
 var data := {"spd": 0.0, "alt": 0.0, "b": Basis.IDENTITY, "thr": 0.0, "stall": false}
 var draw := Control.new()
+var ammo := 8
+var cd := 0.0
 var fx := ShaderMaterial.new()
 
 func _ready() -> void:
@@ -50,6 +52,13 @@ func _size() -> Vector2:
 func _boost_pos() -> Vector2:
 	return Vector2(_size().x - 110, _size().y - 370)
 
+func _fire_pos() -> Vector2:
+	return Vector2(_size().x - 290, _size().y - 370)
+
+func set_weapon(a: int, c: float) -> void:
+	ammo = a
+	cd = c
+
 func _toggle_rect(i: int) -> Rect2:
 	return Rect2(_size().x - 190, 20 + i * 70, 170, 58)
 
@@ -66,6 +75,8 @@ func _input(e: InputEvent) -> void:
 		var role := "left" if e.position.x < _size().x / 2 else "right"
 		if e.position.distance_to(_boost_pos()) < 80:
 			role = "boost"
+		if e.position.distance_to(_fire_pos()) < 80:
+			role = "fire"
 		fingers[e.index] = {"role": role, "start": e.position, "pos": e.position}
 	elif e is InputEventScreenDrag and fingers.has(e.index):
 		fingers[e.index].pos = e.position
@@ -74,7 +85,7 @@ func _key(a: Key, b: Key) -> float:
 	return float(Input.is_key_pressed(b)) - float(Input.is_key_pressed(a))
 
 func read_input() -> Dictionary:
-	var r := {"yaw": _key(KEY_A, KEY_D), "throttle": _key(KEY_S, KEY_W), "roll": _key(KEY_LEFT, KEY_RIGHT), "pitch": _key(KEY_UP, KEY_DOWN), "boost": Input.is_key_pressed(KEY_SPACE)}
+	var r := {"yaw": _key(KEY_A, KEY_D), "throttle": _key(KEY_S, KEY_W), "roll": _key(KEY_LEFT, KEY_RIGHT), "pitch": _key(KEY_UP, KEY_DOWN), "boost": Input.is_key_pressed(KEY_SPACE), "fire": Input.is_key_pressed(KEY_F)}
 	for f in fingers.values():
 		var v: Vector2 = ((f.pos - f.start) / 100.0).limit_length(1.0)
 		if f.role == "left":
@@ -83,6 +94,8 @@ func read_input() -> Dictionary:
 		elif f.role == "right":
 			r.roll = v.x
 			r.pitch = v.y  # اسحب للأسفل لرفع المقدمة
+		elif f.role == "fire":
+			r.fire = true
 		else:
 			r.boost = true
 	return r
@@ -118,11 +131,16 @@ func _paint() -> void:
 	draw.draw_line(mid - dir * half, mid + dir * half, Color.GREEN, 4)
 	draw.draw_line(c - Vector2(30, 0), c + Vector2(30, 0), Color.YELLOW, 4)
 	for f in fingers.values():
-		if f.role != "boost":
+		if f.role == "left" or f.role == "right":
 			draw.draw_arc(f.start, 100, 0, TAU, 32, Color(1, 1, 1, 0.5), 3)
 			draw.draw_circle(f.start + (f.pos - f.start).limit_length(100), 34, Color(1, 1, 1, 0.5))
 	draw.draw_circle(_boost_pos(), 70, Color(1, 0.4, 0.1, 0.6))
 	_text(_boost_pos() + Vector2(-50, 10), "BOOST")
+	draw.draw_circle(_fire_pos(), 70, Color(0.8, 0.05, 0.05, 0.7 if cd == 0.0 and ammo > 0 else 0.3))
+	_text(_fire_pos() + Vector2(-42, -4), "FIRE")
+	_text(_fire_pos() + Vector2(-42, 30), "MSL %d" % ammo)
+	if cd > 0.0:
+		draw.draw_arc(_fire_pos(), 78, -PI / 2, -PI / 2 + TAU * cd / 0.5, 32, Color.WHITE, 5)
 	for i in 3:
 		draw.draw_rect(_toggle_rect(i), Color(0.1, 0.6, 0.2, 0.7) if states[i] else Color(0, 0, 0, 0.5))
 		_text(_toggle_rect(i).position + Vector2(12, 40), NAMES[i])
