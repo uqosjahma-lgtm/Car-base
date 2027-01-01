@@ -33,7 +33,8 @@ void fragment() {
 		c += vec3(1.0, 0.85, 0.6) * light / 16.0 * rays;
 	}
 	c = (c - 0.5) * 1.08 + 0.5;
-	COLOR = vec4(c * vec3(1.03, 1.0, 0.96), 1.0);
+	float vig = 1.0 - smoothstep(0.35, 0.85, distance(SCREEN_UV, vec2(0.5))) * 0.35;
+	COLOR = vec4(c * vec3(1.06, 1.0, 0.92) * vig, 1.0);
 }"""
 	fx.shader = sh
 	rect.material = fx

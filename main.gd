@@ -5,7 +5,11 @@ var plane := Node3D.new()
 var cam := Camera3D.new()
 var probe := ReflectionProbe.new()
 var env := Environment.new()
-var ground: MeshInstance3D
+var noise := FastNoiseLite.new()
+var land := StandardMaterial3D.new()
+var chunks := {}  # Vector2i -> MeshInstance3D
+const CHUNK := 1600.0
+const CELLS := 32
 var sun := DirectionalLight3D.new()
 var trails: Array[CPUParticles3D] = []
 var vel := Vector3(0, 0, -120)
@@ -66,33 +70,18 @@ func _world() -> void:
 	env.sky = sky
 	env.fog_enabled = true
 	env.fog_density = 0.00025
-	env.fog_light_color = Color(0.65, 0.73, 0.85)
+	env.fog_light_color = Color(0.95, 0.58, 0.38)
 	env.fog_sky_affect = 0.15
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-	sun.rotation_degrees = Vector3(-18, 160, 0)
+	sun.rotation_degrees = Vector3(-8, 160, 0)
 	sun.shadow_enabled = true
+	sun.light_color = Color(1.0, 0.66, 0.38)
+	sun.light_energy = 1.4
 	sun.directional_shadow_max_distance = 250.0
 	add_child(sun)
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(16000, 16000)
-	ground = _part(pm, Vector3.ZERO, self, Color.WHITE)
-	var sh := Shader.new()
-	sh.code = """shader_type spatial;
-varying vec3 w;
-void vertex() { w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-void fragment() {
-	float c = mod(floor(w.x / 200.0) + floor(w.z / 200.0), 2.0);
-	ALBEDO = mix(vec3(0.12, 0.22, 0.08), vec3(0.2, 0.28, 0.11), c);
-	ROUGHNESS = 1.0;
-}"""
-	var sm := ShaderMaterial.new()
-	sm.shader = sh
-	ground.material_override = sm
-	for i in 150:
-		var h := randf_range(20, 140)
-		_part(_box(Vector3(30, h, 30)), Vector3(randf_range(-3000, 3000), h / 2, randf_range(-3000, 3000)), self, Color(0.45, 0.42, 0.4))
+	_init_terrain()
 	probe.size = Vector3(60, 40, 60)
 	probe.visible = false
 	plane.add_child(probe)
@@ -125,9 +114,10 @@ func _toggle(id: int, on: bool) -> void:
 		env.fog_sun_scatter = 0.6 if on else 0.0
 
 func _reset() -> void:
-	plane.position = Vector3(0, 400, 0)
+	plane.position = Vector3(0, 650, 0)
 	plane.basis = Basis.IDENTITY
 	vel = Vector3(0, 0, -120)
+	_stream(25)
 
 func _physics_process(delta: float) -> void:
 	var i: Dictionary = hud.read_input()
@@ -151,9 +141,9 @@ func _physics_process(delta: float) -> void:
 		plane.rotate(fwd.cross(Vector3.DOWN).normalized(), 0.5 * delta)
 	plane.position += vel * delta
 	plane.basis = plane.basis.orthonormalized()
-	if plane.position.y < 3.0:
+	if plane.position.y < _height(plane.position.x, plane.position.z) + 3.0:
 		_reset()
-	ground.position = Vector3(plane.position.x, 0, plane.position.z)
+	_stream(1)
 	for n in [2, 3]:
 		trails[n].emitting = throttle > 0.05
 		trails[n].scale_amount_max = 2.0 if i.boost else 1.0
@@ -167,3 +157,60 @@ func _physics_process(delta: float) -> void:
 	var uv: Vector2 = cam.unproject_position(far) / get_viewport().get_visible_rect().size
 	hud.set_sun(uv, not cam.is_position_behind(far))
 	hud.show_data(speed * 3.6, plane.position.y, plane.basis, throttle, stalled)
+
+func _init_terrain() -> void:
+	noise.frequency = 0.0006
+	noise.fractal_octaves = 4
+	land.vertex_color_use_as_albedo = true
+	land.vertex_color_is_srgb = true
+	land.roughness = 0.85
+	var bump := FastNoiseLite.new()
+	var tex := NoiseTexture2D.new()
+	tex.noise = bump
+	tex.seamless = true
+	tex.as_normal_map = true
+	land.normal_enabled = true
+	land.normal_texture = tex
+	land.uv1_triplanar = true
+	land.uv1_world_triplanar = true
+	land.uv1_scale = Vector3.ONE * 0.01
+
+func _height(x: float, z: float) -> float:
+	return pow(maxf(noise.get_noise_2d(x, z) + 0.2, 0.0), 2.0) * 550.0
+
+func _stream(budget: int) -> void:
+	var here := Vector2i(floori(plane.position.x / CHUNK), floori(plane.position.z / CHUNK))
+	for k in chunks.keys():
+		if absi(k.x - here.x) > 2 or absi(k.y - here.y) > 2:
+			chunks[k].queue_free()
+			chunks.erase(k)
+	for dx in range(-2, 3):
+		for dz in range(-2, 3):
+			var k := here + Vector2i(dx, dz)
+			if budget > 0 and not chunks.has(k):
+				chunks[k] = _chunk(k)
+				budget -= 1
+
+func _chunk(k: Vector2i) -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var step := CHUNK / CELLS
+	for z in CELLS + 1:
+		for x in CELLS + 1:
+			var p := Vector2(k.x * CHUNK + x * step, k.y * CHUNK + z * step)
+			var h := _height(p.x, p.y)
+			var c := Color(0.25, 0.33, 0.13).lerp(Color(0.45, 0.35, 0.26), smoothstep(40.0, 160.0, h))
+			st.set_color(c.lerp(Color(0.92, 0.9, 0.88), smoothstep(230.0, 300.0, h)))
+			st.add_vertex(Vector3(p.x, h, p.y))
+	var n := CELLS + 1
+	for z in CELLS:
+		for x in CELLS:
+			var a := z * n + x
+			for i in [a, a + 1, a + n, a + 1, a + n + 1, a + n]:
+				st.add_index(i)
+	st.generate_normals()
+	var m := MeshInstance3D.new()
+	m.mesh = st.commit()
+	m.material_override = land
+	add_child(m)
+	return m
