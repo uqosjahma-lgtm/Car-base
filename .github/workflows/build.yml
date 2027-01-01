@@ -37,14 +37,14 @@ jobs:
             -dname "CN=Android Debug,O=Godot,C=US"
 
           cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<'EOF'
-          config_version=5
+          [gd_resource type="EditorSettings" format=3]
 
-          [export/android]
-          java_sdk_path="/usr/lib/jvm/java-17-openjdk-amd64"
-          android_sdk_path="/usr/lib/android-sdk"
-          debug_keystore="/tmp/debug.keystore"
-          debug_keystore_user="androiddebugkey"
-          debug_keystore_pass="android"
+          [resource]
+          export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"
+          export/android/android_sdk_path = "/usr/lib/android-sdk"
+          export/android/debug_keystore = "/tmp/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
           EOF
 
           test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
