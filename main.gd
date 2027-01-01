@@ -22,6 +22,7 @@ var ribbons: Array = []  # [trail, local_offset]
 var burn := 0.0
 var puff := GradientTexture2D.new()
 var combat = preload("res://combat.gd").new()
+var menu = preload("res://pause.gd").new()
 var ammo := 8
 var cooldown := 0.0
 var reload := 0.0
@@ -39,8 +40,11 @@ func _ready() -> void:
 	cam.current = true
 	_reset()
 	hud.toggled.connect(_toggle)
-	_toggle(0, false)
-	_toggle(1, true)
+	add_child(menu)
+	hud.states = [combat.L.read("reflect", false), combat.L.read("rays", true), combat.L.read("blur", true)]
+	_toggle(0, hud.states[0])
+	_toggle(1, hud.states[1])
+	sun.shadow_enabled = combat.L.read("shadows", true)
 	add_child(combat)
 	combat.setup(self)
 
@@ -121,6 +125,9 @@ func _reset() -> void:
 
 func _physics_process(delta: float) -> void:
 	var i: Dictionary = hud.read_input()
+	var agility: float = combat.stats[2] / 88.0 * combat.sens
+	i.pitch *= agility
+	i.roll *= agility
 	throttle = clampf(throttle + i.throttle * 0.6 * delta, 0.0, 1.0)
 	var speed := vel.length()
 	var fwd := -plane.basis.z
@@ -134,7 +141,7 @@ func _physics_process(delta: float) -> void:
 	plane.rotate_y(plane.basis.x.y * 0.5 * authority * delta)
 	var lift := clampf(speed / 90.0, 0.0, 1.0) * (0.35 if stalled else 1.0)
 	vel = vel.lerp(fwd * speed, clampf(2.0 * lift * delta, 0.0, 1.0))
-	var thrust: float = throttle * 40.0 * (1.8 if i.boost else 1.0)
+	var thrust: float = throttle * 40.0 * combat.stats[0] / 82.0 * (1.8 if i.boost else 1.0)
 	vel += (fwd * thrust + Vector3.DOWN * 9.8 * (1.0 - lift) + Vector3.DOWN * fwd.y * 9.8) * delta
 	vel -= vel * vel.length() * 0.00064 * delta
 	if stalled and fwd.y > -0.7:
@@ -142,7 +149,7 @@ func _physics_process(delta: float) -> void:
 	plane.position += vel * delta
 	plane.basis = plane.basis.orthonormalized()
 	if plane.position.y < _surface(plane.position.x, plane.position.z) + 3.0:
-		_reset()
+		menu.open("CRASHED", false)
 	_stream(1)
 	sea.position = Vector3(plane.position.x, SEA, plane.position.z)
 	_update_effects(i.boost, delta)

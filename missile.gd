@@ -11,6 +11,7 @@ var hostile := false
 var turn := 1.5
 var top := 650.0
 var seen := {}
+var bomb := false
 var trail: MeshInstance3D
 
 func _ready() -> void:
@@ -33,10 +34,12 @@ func _physics_process(delta: float) -> void:
 		var to := target.global_position - global_position
 		if dir.angle_to(to) < 1.4 and dir.angle_to(to) > 0.002:
 			dir = dir.slerp(to.normalized(), minf(1.0, turn * delta)).normalized()
-	vel = dir * minf(vel.length() + 250.0 * delta, top)
+	vel = dir * minf(vel.length() + (0.0 if bomb else 250.0) * delta, top)
+	if bomb:
+		vel.y -= 30.0 * delta
 	var from := global_position
 	var next := from + vel * delta
-	var victims: Array = [game.player] if hostile else get_tree().get_nodes_in_group("enemies")
+	var victims: Array = [game.player] if hostile else get_tree().get_nodes_in_group("enemies") + get_tree().get_nodes_in_group("ground")
 	for v in victims:
 		var near := Geometry3D.get_closest_point_to_segment(v.global_position, from, next)
 		if near.distance_to(v.global_position) < 16.0:

@@ -10,7 +10,7 @@ var draw := Control.new()
 var ammo := 8
 var cd := 0.0
 var info := {}
-const EXTRA := {"flare": Vector2(-470, -370), "wpn": Vector2(-290, -540), "jet": Vector2(-470, -540)}
+const EXTRA := {"flare": Vector2(-470, -370), "wpn": Vector2(-290, -540)}
 var fx := ShaderMaterial.new()
 
 func _ready() -> void:
@@ -149,10 +149,10 @@ func _paint() -> void:
 	if info:
 		_text(_fire_pos() + Vector2(-42, 30), "x %d" % info.ammo)
 		_text(Vector2(24, 170), "%s | %s" % [info.jet, info.wpn])
-		_text(Vector2(24, 210), "HP %d   KILLS %d" % [info.hp, info.kills])
+		_text(Vector2(24, 210), "HP %d   KILLS %s" % [info.hp, info.kills])
 		for k in EXTRA:
 			draw.draw_circle(s + EXTRA[k], 70, Color(0, 0, 0, 0.5))
-			var label: String = {"flare": "FLARE %d" % info.fl, "wpn": "WPN", "jet": "JET"}[k]
+			var label: String = {"flare": "FLARE %d" % info.fl, "wpn": "WPN"}[k]
 			_text(s + EXTRA[k] + Vector2(-55, 10), label)
 		for m in info.marks:
 			var col: Color = [Color.WHITE, Color.YELLOW, Color.RED][m[2]]

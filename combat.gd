@@ -2,18 +2,18 @@ extends Node
 
 const Missile = preload("res://missile.tscn")
 const Flare = preload("res://flare.gd")
-# الاسم، الملف، دوران، طول (م)، محركان، [AIM-120, AIM-9X]
-const JETS := [["F-22", "f22", 0.0, 18.9, 0.6, [6, 2]], ["F-35A", "f35", PI, 15.7, 0.0, [4, 2]], ["F-16", "f16", PI, 15.0, 0.0, [4, 2]]]
-# الاسم، جزء المجسم، مدى، زمن القفل، دوران، سرعة، حراري
-const WEAPONS := [["AIM-120", "*Sparrow*", 6000.0, 1.5, 1.4, 800.0, false], ["AIM-9X", "*Sidewinder*", 2500.0, 0.7, 2.6, 650.0, true]]
-
+const L = preload("res://loadout.gd")
+var slots: Array = [0, 2, 3, 4]
+var goal := 3
+var sens := 1.0
+var stats: Array = []
 var main: Node3D
 var player: Node3D
 var model: Node3D
 var armory: Node
 var jet := 0
 var weapon := 0
-var ammo := [0, 0]
+var ammo: Array = []
 var flares := 30
 var hp := 100
 var kills := 0
@@ -28,9 +28,26 @@ func setup(m: Node3D) -> void:
 	main = m
 	player = m.plane
 	armory = load("res://weapons.glb").instantiate()
-	set_jet(0)
-	for i in 2:
+	slots[0] = L.read("a2a", 0)
+	sens = L.read("sens", 1.0)
+	var m_id: int = L.read("mission", 0)
+	goal = 3 + m_id * 3
+	set_jet(L.read("jet", 0))
+	for i in 2 + m_id:
 		_enemy()
+	for i in 5:
+		_ground()
+
+func _ground() -> void:
+	var x := player.position.x + randf_range(-900, 900)
+	var z := player.position.z - randf_range(900, 2800)
+	for k in 30:
+		if main._height(x, z) > main.SEA + 4.0:
+			break
+		x = player.position.x + randf_range(-900, 900)
+		z = player.position.z - randf_range(900, 2800)
+	var t: Node3D = main._part(main._box(Vector3(14, 10, 14)), Vector3(x, main._surface(x, z) + 5.0, z), main, Color(0.85, 0.08, 0.05))
+	t.add_to_group("ground")
 
 func _box(n: Node, x: Transform3D) -> AABB:
 	var out := AABB()
@@ -52,7 +69,8 @@ func _fit(n: Node3D, yaw: float, length: float) -> Vector3:
 
 func set_jet(i: int) -> void:
 	jet = i
-	var d: Array = JETS[i]
+	var d: Array = L.JETS[i]
+	stats = d[5]
 	if model:
 		model.queue_free()
 	model = load("res://%s.glb" % d[1]).instantiate()
@@ -67,7 +85,7 @@ func set_jet(i: int) -> void:
 	rearm()
 
 func rearm() -> void:
-	ammo = JETS[jet][5].duplicate()
+	ammo = L.read("ammo", [6, 4, 2, 480]).duplicate()
 	flares = 30
 	hp = 100
 
@@ -116,15 +134,41 @@ func _flare(from: Node3D, vel: Vector3, hostile: bool) -> void:
 
 func hit(v: Node3D) -> void:
 	if v == player:
-		hp -= 50
+		hp -= int(70 - stats[1] * 0.5)
 		if hp <= 0:
-			main._reset()
-			rearm()
+			main.menu.open("SHOT DOWN", false)
 	elif v.is_in_group("enemies"):
 		v.remove_from_group("enemies")
 		v.queue_free()
-		kills += 1
+		_score()
 		_enemy()
+	elif v.is_in_group("ground"):
+		v.remove_from_group("ground")
+		v.queue_free()
+		_score()
+		_ground()
+
+func _score() -> void:
+	kills += 1
+	L.write("credits", L.read("credits", 0) + 500)
+	if kills == goal:
+		main.menu.open("VICTORY", false)
+
+func _gun() -> void:
+	var fwd := -player.basis.z
+	var tracer: Node3D = main._part(main._box(Vector3(0.25, 0.25, 12)), player.position + fwd * 15.0, main, Color(1.0, 0.8, 0.2))
+	tracer.basis = player.basis
+	var tw := tracer.create_tween()
+	tw.tween_property(tracer, "position", tracer.position + fwd * 900.0, 0.6)
+	tw.tween_callback(tracer.queue_free)
+	for v in get_tree().get_nodes_in_group("enemies") + get_tree().get_nodes_in_group("ground"):
+		var to: Vector3 = v.position - player.position
+		if to.length() < 1200.0 and fwd.angle_to(to) < 0.04:
+			var left: int = v.get_meta("hp", 100) - 8
+			v.set_meta("hp", left)
+			if left <= 0:
+				hit(v)
+			return
 
 func _pressed(i: Dictionary, key: String) -> bool:
 	var was: bool = held.get(key, false)
@@ -134,12 +178,10 @@ func _pressed(i: Dictionary, key: String) -> bool:
 func tick(i: Dictionary, delta: float) -> void:
 	cool -= delta
 	flare_cool -= delta
-	if _pressed(i, "jet"):
-		set_jet((jet + 1) % JETS.size())
 	if _pressed(i, "wpn"):
-		weapon = 1 - weapon
+		weapon = (weapon + 1) % 4
 		lock = 0.0
-	var w: Array = WEAPONS[weapon]
+	var w: Array = L.WEAPONS[slots[weapon]]
 	var fwd := -player.basis.z
 	var best: Node3D = null
 	var angle := 0.45
@@ -158,7 +200,7 @@ func tick(i: Dictionary, delta: float) -> void:
 		e.position += v * delta
 		e.look_at(e.position + v)
 		var wait: float = e.get_meta("fire") - delta
-		if wait <= 0.0 and to.length() < 2500.0 and v.angle_to(to) < 0.5:
+		if wait <= 0.0 and to.length() < 2500.0 * (1.3 - stats[3] / 100.0) and v.angle_to(to) < 0.5:
 			wait = 12.0
 			var m := _launch(e, "R-27_*", player, v, Vector3(0, -3, -12))
 			m.hostile = true
@@ -171,11 +213,20 @@ func tick(i: Dictionary, delta: float) -> void:
 				ft = 5.0
 				_flare(e, v, true)
 		e.set_meta("flare", ft)
-		if fwd.angle_to(-to) < angle and to.length() < w[2]:
+		if not w[7] and fwd.angle_to(-to) < angle and to.length() < w[2]:
 			angle = fwd.angle_to(-to)
 			best = e
 		if not main.cam.is_position_behind(e.position):
 			marks.append([main.cam.unproject_position(e.position), int(to.length()), e])
+	if w[7]:
+		angle = 0.7
+		for g in get_tree().get_nodes_in_group("ground"):
+			var d: Vector3 = g.position - player.position
+			if fwd.angle_to(d) < angle and d.length() < w[2]:
+				angle = fwd.angle_to(d)
+				best = g
+			if not main.cam.is_position_behind(g.position):
+				marks.append([main.cam.unproject_position(g.position), int(d.length()), g])
 	if best != target:
 		target = best
 		lock = 0.0
@@ -191,16 +242,21 @@ func tick(i: Dictionary, delta: float) -> void:
 		_flare(player, main.vel, false)
 	if i.fire and ammo[weapon] > 0 and cool <= 0.0:
 		ammo[weapon] -= 1
-		cool = 0.8
+		cool = w[8]
 		wing = -wing
+		if w[1] == "":
+			_gun()
+			_info(marks, w, locked, warn)
+			return
 		var m := _launch(player, w[1], target if locked else null, main.vel + fwd * 80.0, Vector3(3.5 * wing, -1.8, -1.0))
 		m.turn = w[4]
 		m.top = w[5]
 		m.ir = w[6]
+		m.bomb = slots[weapon] == 3
 	# إعادة تسليح تلقائية بعد نفاد كل الصواريخ
-	if ammo[0] + ammo[1] == 0 and cool < -6.0:
-		ammo = JETS[jet][5].duplicate()
-		flares = 30
+	_info(marks, w, locked, warn)
+
+func _info(marks: Array, w: Array, locked: bool, warn: bool) -> void:
 	for mk in marks:
 		mk[2] = 0 if mk[2] != target else (2 if locked else 1)
-	main.hud.info = {"marks": marks, "jet": JETS[jet][0], "wpn": w[0], "ammo": ammo[weapon], "fl": flares, "hp": hp, "kills": kills, "warn": warn}
+	main.hud.info = {"marks": marks, "jet": L.JETS[jet][0], "wpn": w[0], "ammo": ammo[weapon], "fl": flares, "hp": hp, "kills": "%d/%d" % [kills, goal], "warn": warn}
