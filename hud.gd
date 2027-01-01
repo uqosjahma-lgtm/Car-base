@@ -115,7 +115,7 @@ func show_data(spd: float, alt: float, b: Basis, thr: float, stall: bool) -> voi
 
 func set_sun(uv: Vector2, ahead: bool) -> void:
 	fx.set_shader_parameter("sun", uv)
-	fx.set_shader_parameter("rays", 0.9 if ahead and states[1] else 0.0)
+	fx.set_shader_parameter("rays", 0.3 if ahead and states[1] else 0.0)
 
 func _text(p: Vector2, s: String, c := Color.WHITE) -> void:
 	draw.draw_string(ThemeDB.fallback_font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, c)
@@ -155,7 +155,7 @@ func _paint() -> void:
 			var label: String = {"flare": "FLARE %d" % info.fl, "wpn": "WPN"}[k]
 			_text(s + EXTRA[k] + Vector2(-55, 10), label)
 		for m in info.marks:
-			var col: Color = [Color.WHITE, Color.YELLOW, Color.RED][m[2]]
+			var col: Color = [Color.WHITE, Color.YELLOW, Color.RED, Color.ORANGE][m[2]]
 			draw.draw_rect(Rect2(m[0] - Vector2(28, 28), Vector2(56, 56)), col, false, 3)
 			_text(m[0] + Vector2(-28, 60), "%d m" % m[1], col)
 			if m[2] == 2:

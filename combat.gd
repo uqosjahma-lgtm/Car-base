@@ -35,12 +35,12 @@ func setup(m: Node3D) -> void:
 	set_jet(L.read("jet", 0))
 	for i in 2 + m_id:
 		_enemy()
-	for i in 5:
+	for i in 6:
 		_ground()
 
 func _ground() -> void:
 	var x := player.position.x + randf_range(-900, 900)
-	var z := player.position.z - randf_range(900, 2800)
+	var z := player.position.z - randf_range(900, 1800)
 	for k in 30:
 		if main._height(x, z) > main.SEA + 4.0:
 			break
@@ -48,6 +48,9 @@ func _ground() -> void:
 		z = player.position.z - randf_range(900, 2800)
 	var t: Node3D = main._part(main._box(Vector3(14, 10, 14)), Vector3(x, main._surface(x, z) + 5.0, z), main, Color(0.85, 0.08, 0.05))
 	t.add_to_group("ground")
+	# عمود أحمر يدل على مكان الهدف
+	var beam: Node3D = main._part(main._box(Vector3(3, 120, 3)), Vector3(0, 65, 0), t, Color(1.0, 0.1, 0.05))
+	beam.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
 func _box(n: Node, x: Transform3D) -> AABB:
 	var out := AABB()
@@ -133,6 +136,8 @@ func _flare(from: Node3D, vel: Vector3, hostile: bool) -> void:
 		main.add_child(f)
 
 func hit(v: Node3D) -> void:
+	if v == target:
+		target = null
 	if v == player:
 		hp -= int(70 - stats[1] * 0.5)
 		if hp <= 0:
@@ -208,8 +213,8 @@ func tick(i: Dictionary, delta: float) -> void:
 			m.top = 420.0
 		e.set_meta("fire", wait)
 		var ft: float = e.get_meta("flare") - delta
-		for ms in main.get_children():
-			if ft <= 0.0 and ms.get("target") == e and ms.position.distance_to(e.position) < 500.0:
+		for ms in get_tree().get_nodes_in_group("missiles"):
+			if ft <= 0.0 and is_instance_valid(ms.target) and ms.target == e and ms.position.distance_to(e.position) < 500.0:
 				ft = 5.0
 				_flare(e, v, true)
 		e.set_meta("flare", ft)
@@ -220,21 +225,21 @@ func tick(i: Dictionary, delta: float) -> void:
 			marks.append([main.cam.unproject_position(e.position), int(to.length()), e])
 	if w[7]:
 		angle = 0.7
-		for g in get_tree().get_nodes_in_group("ground"):
-			var d: Vector3 = g.position - player.position
-			if fwd.angle_to(d) < angle and d.length() < w[2]:
-				angle = fwd.angle_to(d)
-				best = g
-			if not main.cam.is_position_behind(g.position):
-				marks.append([main.cam.unproject_position(g.position), int(d.length()), g])
+	for g in get_tree().get_nodes_in_group("ground"):
+		var d: Vector3 = g.position - player.position
+		if w[7] and fwd.angle_to(d) < angle and d.length() < w[2]:
+			angle = fwd.angle_to(d)
+			best = g
+		if not main.cam.is_position_behind(g.position):
+			marks.append([main.cam.unproject_position(g.position), int(d.length()), g])
 	if best != target:
 		target = best
 		lock = 0.0
 	elif target:
 		lock += delta
 	var locked: bool = target != null and lock >= w[3]
-	for ms in main.get_children():
-		if ms.get("hostile") == true and ms.get("target") == player:
+	for ms in get_tree().get_nodes_in_group("missiles"):
+		if ms.hostile and is_instance_valid(ms.target) and ms.target == player:
 			warn = true
 	if i.flare and flares > 0 and flare_cool <= 0.0:
 		flares -= 2
@@ -258,5 +263,8 @@ func tick(i: Dictionary, delta: float) -> void:
 
 func _info(marks: Array, w: Array, locked: bool, warn: bool) -> void:
 	for mk in marks:
-		mk[2] = 0 if mk[2] != target else (2 if locked else 1)
+		if mk[2] == target:
+			mk[2] = 2 if locked else 1
+		else:
+			mk[2] = 3 if mk[2].is_in_group("ground") else 0
 	main.hud.info = {"marks": marks, "jet": L.JETS[jet][0], "wpn": w[0], "ammo": ammo[weapon], "fl": flares, "hp": hp, "kills": "%d/%d" % [kills, goal], "warn": warn}

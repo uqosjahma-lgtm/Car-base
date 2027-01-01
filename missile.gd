@@ -15,6 +15,7 @@ var bomb := false
 var trail: MeshInstance3D
 
 func _ready() -> void:
+	add_to_group("missiles")
 	trail = Trail.new()
 	trail.width = 0.7
 	trail.color = Color(0.9, 0.9, 0.9, 0.6)
