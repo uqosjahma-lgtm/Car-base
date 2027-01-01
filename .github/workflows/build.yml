@@ -22,9 +22,9 @@ jobs:
 
       - name: Setup
         run: |
-          mkdir -p \~/.local/share/godot \~/.config/godot
-          cp -r /root/.local/share/godot/. \~/.local/share/godot/ || true
-          cp -r /root/.config/godot/. \~/.config/godot/ || true
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable" "$HOME/.config/godot"
+          cp -a /root/.local/share/godot/export_templates/4.3.stable/. \
+            "$HOME/.local/share/godot/export_templates/4.3.stable/"
 
           keytool -genkeypair \
             -keystore /tmp/debug.keystore \
@@ -35,6 +35,22 @@ jobs:
             -keysize 2048 \
             -validity 10000 \
             -dname "CN=Android Debug,O=Godot,C=US"
+
+          cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<'EOF'
+          config_version=5
+
+          [export/android]
+          java_sdk_path="/usr/lib/jvm/java-17-openjdk-amd64"
+          android_sdk_path="/usr/lib/android-sdk"
+          debug_keystore="/tmp/debug.keystore"
+          debug_keystore_user="androiddebugkey"
+          debug_keystore_pass="android"
+          EOF
+
+          test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
+          test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_release.apk"
+          test -x /usr/lib/jvm/java-17-openjdk-amd64/bin/java
+          test -d /usr/lib/android-sdk
 
       - name: Export APK
         run: |
