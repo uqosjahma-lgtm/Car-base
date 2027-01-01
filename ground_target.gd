@@ -14,15 +14,19 @@ var _beacon_mat: StandardMaterial3D
 var _spin_node: Node3D
 var _collapse_node: Node3D
 var _flare: MeshInstance3D
+var _beacon_meshes: Array[MeshInstance3D] = []
+var _hit_area: Area3D
+var _hit_shape: CollisionShape3D
 var _pulse_time := 0.0
 var _smoke_puff: Texture2D
 var _solid_mats: Array[MeshInstance3D] = []
+var _initial_mats: Array[Material] = []
+var _collapse_base := Transform3D.IDENTITY
 
 func setup(target_kind: int, puff_tex: Texture2D) -> void:
 	kind = target_kind
 	_smoke_puff = puff_tex
 	_pulse_time = randf() * TAU
-	add_to_group("targets")
 	_build()
 
 func _mat(c: Color, rough := 0.72, metal := 0.15) -> StandardMaterial3D:
@@ -39,6 +43,7 @@ func _add_mesh(mesh: Mesh, pos: Vector3, mat: Material, parent: Node3D = self) -
 	mi.position = pos
 	parent.add_child(mi)
 	_solid_mats.append(mi)
+	_initial_mats.append(mat)
 	return mi
 
 func _box(s: Vector3) -> BoxMesh:
@@ -125,6 +130,8 @@ func _build() -> void:
 			_add_mesh(_cyl(0.14, 0.30, 8.0, 6), Vector3(5.0, 4.0, 2.0), steel, _collapse_node)
 			_add_beacon(Vector3(-5.0, 20.5, -2.0), 1.25)
 
+	if _collapse_node:
+		_collapse_base = _collapse_node.transform
 	# Tall subtle marker flare helps pilots spot ground targets cleanly from altitude
 	var flare_mesh := CylinderMesh.new()
 	flare_mesh.top_radius = 0.15
@@ -143,6 +150,47 @@ func _build() -> void:
 	_flare.position = Vector3(0, 42.0, 0)
 	_flare.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_flare)
+	_hit_area = Area3D.new()
+	_hit_area.name = "TargetHitArea"
+	_hit_area.collision_layer = 2
+	_hit_area.collision_mask = 0
+	_hit_area.monitoring = true
+	_hit_area.monitorable = true
+	add_child(_hit_area)
+	_hit_shape = CollisionShape3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = hit_radius
+	_hit_shape.shape = sphere
+	_hit_area.add_child(_hit_shape)
+	add_to_group("targets")
+	add_to_group("ground")
+
+func reset_target() -> void:
+	destroyed = false
+	hp = max_hp
+	_pulse_time = randf() * TAU
+	for i in _solid_mats.size():
+		var mi := _solid_mats[i]
+		if is_instance_valid(mi):
+			mi.visible = true
+			mi.material_override = _initial_mats[i]
+	if _collapse_node:
+		_collapse_node.transform = _collapse_base
+	if _flare:
+		_flare.visible = true
+	for beacon in _beacon_meshes:
+		if is_instance_valid(beacon):
+			beacon.visible = true
+	if _beacon_mat:
+		_beacon_mat.albedo_color = Color(1.0, 0.25, 0.1)
+	if _hit_area:
+		_hit_area.collision_layer = 2
+		_hit_area.monitorable = true
+		_hit_area.monitoring = true
+	if _hit_shape:
+		_hit_shape.disabled = false
+	add_to_group("targets")
+	add_to_group("ground")
 
 func _add_beacon(pos: Vector3, radius: float) -> void:
 	var s := SphereMesh.new()
@@ -154,6 +202,7 @@ func _add_beacon(pos: Vector3, radius: float) -> void:
 	mi.position = pos
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+	_beacon_meshes.append(mi)
 
 func _process(delta: float) -> void:
 	if destroyed:
@@ -185,19 +234,26 @@ func take_damage(amount: int) -> bool:
 func _destroy() -> void:
 	destroyed = true
 	remove_from_group("targets")
+	remove_from_group("ground")
+	if _hit_area:
+		_hit_area.collision_layer = 0
+		_hit_area.monitoring = false
+		_hit_area.monitorable = false
+	if _hit_shape:
+		_hit_shape.set_deferred("disabled", true)
 	if _flare:
 		_flare.visible = false
-	var charred := _mat(Color(0.11, 0.10, 0.10), 0.98, 0.08)
 	for mi in _solid_mats:
 		if is_instance_valid(mi):
-			mi.material_override = charred
+			mi.visible = false
+	for beacon in _beacon_meshes:
+		if is_instance_valid(beacon):
+			beacon.visible = false
 	_beacon_mat.albedo_color = Color(0.08, 0.05, 0.05)
 	if _collapse_node:
-		_collapse_node.rotation.z = deg_to_rad(28.0)
-		_collapse_node.rotation.x = deg_to_rad(14.0)
+		_collapse_node.basis = _collapse_node.basis * Basis(Vector3(0, 0, 1), deg_to_rad(28.0)) * Basis(Vector3(1, 0, 0), deg_to_rad(14.0))
 		_collapse_node.position.y -= 1.2
 	_spawn_smoke(52, 6.5)
-	get_tree().create_timer(8.0).timeout.connect(queue_free)
 
 func _spawn_smoke(amount: int, lifetime_s: float) -> void:
 	if not _smoke_puff:

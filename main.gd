@@ -20,6 +20,11 @@ const Missile = preload("res://missile.tscn")
 var flames: Array = []  # [MeshInstance3D, nozzle, base_length]
 var ribbons: Array = []  # [trail, local_offset]
 var burn := 0.0
+var speed_ratio := 0.0
+var shake_strength := 0.0
+var crash_grace := 0.0
+var crash_armed := false
+var crash_reported := false
 var puff := GradientTexture2D.new()
 var combat = preload("res://combat.gd").new()
 var menu = preload("res://pause.gd").new()
@@ -119,6 +124,10 @@ func _reset() -> void:
 	plane.position = Vector3(0, 650, 0)
 	plane.basis = Basis.IDENTITY
 	vel = Vector3(0, 0, -120)
+	crash_grace = 3.0
+	crash_armed = false
+	crash_reported = false
+	shake_strength = 0.0
 	_stream(25)
 	for r in ribbons:
 		r[0].pts.clear()
@@ -148,7 +157,12 @@ func _physics_process(delta: float) -> void:
 		plane.rotate(fwd.cross(Vector3.DOWN).normalized(), 0.5 * delta)
 	plane.position += vel * delta
 	plane.basis = plane.basis.orthonormalized()
-	if plane.position.y < _surface(plane.position.x, plane.position.z) + 3.0:
+	if crash_grace > 0.0:
+		crash_grace = maxf(crash_grace - delta, 0.0)
+	elif plane.position.y > _surface(plane.position.x, plane.position.z) + 30.0:
+		crash_armed = true
+	elif crash_armed and not crash_reported and plane.position.y < _surface(plane.position.x, plane.position.z) + 3.0:
+		crash_reported = true
 		menu.open("CRASHED", false)
 	_stream(1)
 	sea.position = Vector3(plane.position.x, SEA, plane.position.z)
@@ -158,6 +172,9 @@ func _physics_process(delta: float) -> void:
 	# المسافة تُحسب نسبةً للطائرة حتى لا تتأخر الكاميرا عند السرعة
 	var offset := cam.position - (plane.position - vel * delta)
 	cam.position = plane.position + offset.lerp(target - plane.position, 1.0 - exp(-6.0 * delta))
+	if shake_strength > 0.01:
+		cam.position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * shake_strength
+		shake_strength = move_toward(shake_strength, 0.0, 16.0 * delta)
 	cam.look_at(plane.position + fwd * 20.0, plane.basis.y)
 	cam.fov = lerpf(cam.fov, 85.0 if i.boost else 70.0, 3.0 * delta)
 	var far: Vector3 = cam.position + sun.basis.z * 1000.0
@@ -247,21 +264,9 @@ func _effects() -> void:
 	puff.fill = GradientTexture2D.FILL_RADIAL
 	puff.fill_from = Vector2(0.5, 0.5)
 	puff.fill_to = Vector2(0.5, 0.0)
-	var sh := Shader.new()
-	sh.code = """shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
-uniform vec3 tint : source_color;
-uniform float power = 1.0;
-varying float t;
-void vertex() { t = VERTEX.y + 0.5; }
-void fragment() {
-	float soft = pow(abs(dot(normalize(NORMAL), VIEW)), 0.8);
-	ALBEDO = mix(vec3(1.0, 0.95, 0.8), tint, smoothstep(0.0, 0.35, t));
-	ALPHA = soft * pow(1.0 - clamp(t, 0.0, 1.0), 1.3) * power * 1.3 * (0.9 + 0.1 * sin(TIME * 60.0 + t * 20.0));
-}"""
 	for x in [-0.6, 0.6]:
 		var nozzle := Vector3(x, 0.66, 6.9)
-		for cfg in [[0.6, 1.0, Color(1.0, 0.3, 0.02)], [0.38, 0.55, Color(0.45, 0.65, 1.0)]]:
+		for cfg in [[0.6, 1.0, 0.0], [0.38, 0.55, 1.0]]:
 			var m := CylinderMesh.new()
 			m.top_radius = 0.02
 			m.bottom_radius = cfg[0]
@@ -270,8 +275,9 @@ void fragment() {
 			m.cap_top = false
 			m.cap_bottom = false
 			var mat := ShaderMaterial.new()
-			mat.shader = sh
-			mat.set_shader_parameter("tint", cfg[2])
+			mat.shader = load("res://afterburner.gdshader")
+			mat.set_shader_parameter("is_core", cfg[2])
+			mat.set_shader_parameter("phase", x * 17.0 + cfg[2])
 			var mi := _part(m, nozzle, plane, Color.WHITE)
 			mi.material_override = mat
 			mi.rotation.x = PI / 2
@@ -290,16 +296,44 @@ func _ribbon(offset: Vector3, width: float, c: Color) -> void:
 	ribbons.append([r, offset])
 
 func _update_effects(boost: bool, delta: float) -> void:
-	burn = lerpf(burn, throttle * (1.6 if boost else 1.0), 1.0 - exp(-5.0 * delta))
+	speed_ratio = clampf((vel.length() - 45.0) / 520.0, 0.0, 1.25)
+	var thrust_mix := throttle * (0.25 + 0.75 * speed_ratio) * (1.0 + (0.65 if boost else 0.0))
+	burn = lerpf(burn, thrust_mix, 1.0 - exp(-4.0 * delta))
 	for f in flames:
-		var ln: float = (0.4 + burn * 4.5) * f[2]
+		var ln: float = (0.18 + burn * 4.72) * f[2]
 		f[0].scale = Vector3(1, ln, 1)
 		f[0].position = f[1] + Vector3(0, 0, ln / 2.0)
-		f[0].material_override.set_shader_parameter("power", clampf(0.15 + burn, 0.0, 1.3))
+		f[0].material_override.set_shader_parameter("power", clampf(0.12 + burn, 0.0, 1.3))
+		f[0].material_override.set_shader_parameter("speed_ratio", speed_ratio)
+		f[0].material_override.set_shader_parameter("boost_mix", 1.0 if boost else 0.0)
 	for r in ribbons:
 		r[0].push(plane.transform * r[1])
 
 func explode(at: Vector3) -> void:
+	shake_strength = maxf(shake_strength, 2.8)
+	_explosion_particles(at, 72, 0.9, 12.0, 44.0, Color(1.0, 0.82, 0.22, 0.9), Color(0.48, 0.12, 0.04, 0.0), 1.8)
+	_explosion_particles(at, 42, 1.8, 3.0, 13.0, Color(0.32, 0.30, 0.28, 0.65), Color(0.08, 0.07, 0.07, 0.0), 3.0)
+	var flash := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 1.0
+	sphere.height = 2.0
+	var flash_mat := StandardMaterial3D.new()
+	flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flash_mat.emission_enabled = true
+	flash_mat.emission = Color(1.0, 0.42, 0.08)
+	flash_mat.albedo_color = Color(1.0, 0.75, 0.4, 0.8)
+	sphere.material = flash_mat
+	flash.mesh = sphere
+	flash.position = at
+	flash.scale = Vector3.ONE * 0.5
+	add_child(flash)
+	var tw := create_tween()
+	tw.tween_property(flash, "scale", Vector3.ONE * 18.0, 0.32)
+	tw.parallel().tween_property(flash_mat, "albedo_color:a", 0.0, 0.32)
+	tw.tween_callback(flash.queue_free)
+
+func _explosion_particles(at: Vector3, amount: int, lifetime_s: float, velocity_min: float, velocity_max: float, start: Color, finish: Color, particle_scale: float) -> void:
 	var q := QuadMesh.new()
 	q.size = Vector2(9, 9)
 	var m := _mat(Color.WHITE)
@@ -310,18 +344,17 @@ func explode(at: Vector3) -> void:
 	m.albedo_texture = puff
 	q.material = m
 	var ramp := Gradient.new()
-	ramp.set_color(0, Color(1.0, 0.8, 0.3))
-	ramp.set_color(1, Color(0.15, 0.12, 0.1, 0.0))
-	ramp.add_point(0.35, Color(1.0, 0.3, 0.05, 0.9))
+	ramp.set_color(0, start)
+	ramp.set_color(1, finish)
 	var tex := GradientTexture1D.new()
 	tex.gradient = ramp
 	var pm := ParticleProcessMaterial.new()
 	pm.spread = 180.0
-	pm.gravity = Vector3(0, 6, 0)
-	pm.initial_velocity_min = 8.0
-	pm.initial_velocity_max = 40.0
+	pm.gravity = Vector3(0, 4, 0)
+	pm.initial_velocity_min = velocity_min
+	pm.initial_velocity_max = velocity_max
 	pm.scale_min = 0.6
-	pm.scale_max = 2.2
+	pm.scale_max = particle_scale
 	pm.color_ramp = tex
 	var p := GPUParticles3D.new()
 	p.process_material = pm
@@ -329,12 +362,12 @@ func explode(at: Vector3) -> void:
 	p.position = at
 	p.one_shot = true
 	p.explosiveness = 0.95
-	p.amount = 80
-	p.lifetime = 1.4
+	p.amount = amount
+	p.lifetime = lifetime_s
 	p.visibility_aabb = AABB(Vector3(-80, -80, -80), Vector3(160, 160, 160))
 	add_child(p)
 	p.emitting = true
-	get_tree().create_timer(2.0).timeout.connect(p.queue_free)
+	get_tree().create_timer(lifetime_s + 0.5).timeout.connect(p.queue_free)
 
 func _surface(x: float, z: float) -> float:
 	return maxf(_height(x, z), SEA)
