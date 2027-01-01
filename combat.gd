@@ -1,0 +1,206 @@
+extends Node
+
+const Missile = preload("res://missile.tscn")
+const Flare = preload("res://flare.gd")
+# الاسم، الملف، دوران، طول (م)، محركان، [AIM-120, AIM-9X]
+const JETS := [["F-22", "f22", 0.0, 18.9, 0.6, [6, 2]], ["F-35A", "f35", PI, 15.7, 0.0, [4, 2]], ["F-16", "f16", PI, 15.0, 0.0, [4, 2]]]
+# الاسم، جزء المجسم، مدى، زمن القفل، دوران، سرعة، حراري
+const WEAPONS := [["AIM-120", "*Sparrow*", 6000.0, 1.5, 1.4, 800.0, false], ["AIM-9X", "*Sidewinder*", 2500.0, 0.7, 2.6, 650.0, true]]
+
+var main: Node3D
+var player: Node3D
+var model: Node3D
+var armory: Node
+var jet := 0
+var weapon := 0
+var ammo := [0, 0]
+var flares := 30
+var hp := 100
+var kills := 0
+var cool := 0.0
+var flare_cool := 0.0
+var target: Node3D
+var lock := 0.0
+var wing := 1.0
+var held := {}
+
+func setup(m: Node3D) -> void:
+	main = m
+	player = m.plane
+	armory = load("res://weapons.glb").instantiate()
+	set_jet(0)
+	for i in 2:
+		_enemy()
+
+func _box(n: Node, x: Transform3D) -> AABB:
+	var out := AABB()
+	if n is MeshInstance3D:
+		out = x * n.get_aabb()
+	for c in n.get_children():
+		var t: Transform3D = x * c.transform if c is Node3D else x
+		var b := _box(c, t)
+		if b.size != Vector3.ZERO:
+			out = b if out.size == Vector3.ZERO else out.merge(b)
+	return out
+
+func _fit(n: Node3D, yaw: float, length: float) -> Vector3:
+	var b := _box(n, Transform3D.IDENTITY)
+	var s := length / maxf(b.size.x, b.size.z)
+	n.basis = Basis(Vector3.UP, yaw).scaled(Vector3.ONE * s)
+	n.position = -(n.basis * b.get_center())
+	return b.size * s
+
+func set_jet(i: int) -> void:
+	jet = i
+	var d: Array = JETS[i]
+	if model:
+		model.queue_free()
+	model = load("res://%s.glb" % d[1]).instantiate()
+	player.add_child(model)
+	var size := _fit(model, d[2], d[3])
+	for k in main.flames.size():
+		var side := -1.0 if k < 2 else 1.0
+		main.flames[k][1] = Vector3(side * d[4], 0.66 if i == 0 else 0.1, d[3] * 0.37)
+	var half := minf(size.x, size.z) * 0.48
+	main.ribbons[-2][1] = Vector3(-half, 0.3, 3.0)
+	main.ribbons[-1][1] = Vector3(half, 0.3, 3.0)
+	rearm()
+
+func rearm() -> void:
+	ammo = JETS[jet][5].duplicate()
+	flares = 30
+	hp = 100
+
+func _enemy() -> void:
+	var e := Node3D.new()
+	var m: Node3D = load("res://su35.glb").instantiate()
+	e.add_child(m)
+	_fit(m, PI / 2, 21.9)
+	var fwd := -player.basis.z
+	e.position = player.position + Vector3(fwd.x, 0, fwd.z).normalized() * randf_range(1200, 2500) + Vector3(randf_range(-700, 700), 0, randf_range(-700, 700))
+	e.position.y = randf_range(450, 800)
+	e.set_meta("vel", Vector3(randf_range(-1, 1), 0, -1).normalized() * 130.0)
+	e.set_meta("fire", randf_range(8, 14))
+	e.set_meta("flare", 0.0)
+	e.add_to_group("enemies")
+	main.add_child(e)
+
+func _launch(from: Node3D, pattern: String, at: Node3D, vel: Vector3, offset: Vector3) -> Node3D:
+	var m: Node3D = Missile.instantiate()
+	var src: Node3D = armory.find_child(pattern, true, false)
+	if src:
+		var x := src.transform
+		var p := src.get_parent()
+		while p and p != armory:
+			if p is Node3D:
+				x = p.transform * x
+			p = p.get_parent()
+		var copy: Node3D = src.duplicate()
+		copy.transform = x
+		copy.position -= _box(copy, x).get_center()
+		m.add_child(copy)
+	m.game = self
+	m.target = at
+	m.vel = vel
+	m.transform = from.transform.translated_local(offset)
+	main.add_child(m)
+	return m
+
+func _flare(from: Node3D, vel: Vector3, hostile: bool) -> void:
+	for s in [-1.0, 1.0]:
+		var f := Flare.new()
+		f.hostile = hostile
+		f.position = from.position + from.basis.z * 8.0
+		f.vel = vel * 0.6 + from.basis.x * s * 40.0 - from.basis.y * 20.0
+		main.add_child(f)
+
+func hit(v: Node3D) -> void:
+	if v == player:
+		hp -= 50
+		if hp <= 0:
+			main._reset()
+			rearm()
+	elif v.is_in_group("enemies"):
+		v.remove_from_group("enemies")
+		v.queue_free()
+		kills += 1
+		_enemy()
+
+func _pressed(i: Dictionary, key: String) -> bool:
+	var was: bool = held.get(key, false)
+	held[key] = i[key]
+	return i[key] and not was
+
+func tick(i: Dictionary, delta: float) -> void:
+	cool -= delta
+	flare_cool -= delta
+	if _pressed(i, "jet"):
+		set_jet((jet + 1) % JETS.size())
+	if _pressed(i, "wpn"):
+		weapon = 1 - weapon
+		lock = 0.0
+	var w: Array = WEAPONS[weapon]
+	var fwd := -player.basis.z
+	var best: Node3D = null
+	var angle := 0.45
+	var marks: Array = []
+	var warn := false
+	for e in get_tree().get_nodes_in_group("enemies"):
+		var to: Vector3 = player.position - e.position
+		var v: Vector3 = e.get_meta("vel")
+		# العدو يلاحقك، ويبتعد إن اقترب كثيراً
+		var aim := to.normalized() if to.length() > 600.0 else -to.normalized()
+		aim.y = clampf((player.position.y - e.position.y) / 600.0, -0.25, 0.25)
+		if e.position.y < main._surface(e.position.x, e.position.z) + 200.0:
+			aim.y = 0.6
+		v = v.normalized().slerp(aim.normalized(), 0.35 * delta).normalized() * 130.0
+		e.set_meta("vel", v)
+		e.position += v * delta
+		e.look_at(e.position + v)
+		var wait: float = e.get_meta("fire") - delta
+		if wait <= 0.0 and to.length() < 2500.0 and v.angle_to(to) < 0.5:
+			wait = 12.0
+			var m := _launch(e, "R-27_*", player, v, Vector3(0, -3, -12))
+			m.hostile = true
+			m.turn = 0.9
+			m.top = 420.0
+		e.set_meta("fire", wait)
+		var ft: float = e.get_meta("flare") - delta
+		for ms in main.get_children():
+			if ft <= 0.0 and ms.get("target") == e and ms.position.distance_to(e.position) < 500.0:
+				ft = 5.0
+				_flare(e, v, true)
+		e.set_meta("flare", ft)
+		if fwd.angle_to(-to) < angle and to.length() < w[2]:
+			angle = fwd.angle_to(-to)
+			best = e
+		if not main.cam.is_position_behind(e.position):
+			marks.append([main.cam.unproject_position(e.position), int(to.length()), e])
+	if best != target:
+		target = best
+		lock = 0.0
+	elif target:
+		lock += delta
+	var locked: bool = target != null and lock >= w[3]
+	for ms in main.get_children():
+		if ms.get("hostile") == true and ms.get("target") == player:
+			warn = true
+	if i.flare and flares > 0 and flare_cool <= 0.0:
+		flares -= 2
+		flare_cool = 0.5
+		_flare(player, main.vel, false)
+	if i.fire and ammo[weapon] > 0 and cool <= 0.0:
+		ammo[weapon] -= 1
+		cool = 0.8
+		wing = -wing
+		var m := _launch(player, w[1], target if locked else null, main.vel + fwd * 80.0, Vector3(3.5 * wing, -1.8, -1.0))
+		m.turn = w[4]
+		m.top = w[5]
+		m.ir = w[6]
+	# إعادة تسليح تلقائية بعد نفاد كل الصواريخ
+	if ammo[0] + ammo[1] == 0 and cool < -6.0:
+		ammo = JETS[jet][5].duplicate()
+		flares = 30
+	for mk in marks:
+		mk[2] = 0 if mk[2] != target else (2 if locked else 1)
+	main.hud.info = {"marks": marks, "jet": JETS[jet][0], "wpn": w[0], "ammo": ammo[weapon], "fl": flares, "hp": hp, "kills": kills, "warn": warn}
