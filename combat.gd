@@ -9,6 +9,7 @@ var sens := 1.0
 var warned := false
 var assist := true
 var reload := 0.0
+var keep := 0.0
 var pylons: Array = []
 var splash := 0.0
 var stats: Array = []
@@ -189,6 +190,7 @@ func tick(i: Dictionary, delta: float) -> void:
 		main.cockpit = not main.cockpit
 	if _pressed(i, "wpn"):
 		weapon = (weapon + 1) % 4
+		keep = 10.0  # احترم اختيارك اليدوي
 		lock = 0.0
 		_refresh_pylons()
 	var w: Array = L.WEAPONS[slots[weapon]]
@@ -232,7 +234,7 @@ func tick(i: Dictionary, delta: float) -> void:
 		angle = 0.7
 	for g in get_tree().get_nodes_in_group("ground"):
 		var d: Vector3 = g.position - player.position
-		if w[7] and fwd.angle_to(d) < angle and d.length() < w[2]:
+		if w[7] and fwd.angle_to(d) < angle and d.length() < 3500.0:
 			angle = fwd.angle_to(d)
 			best = g
 		if not main.cam.is_position_behind(g.position):
@@ -255,26 +257,23 @@ func tick(i: Dictionary, delta: float) -> void:
 	if reload > 6.0:
 		ammo[weapon] = L.read("ammo", [6, 4, 2, 480])[weapon]
 		_refresh_pylons()
-	# التصويب المساعد: يختار الهدف والسلاح المناسب
+	# التصويب المساعد: يقفل على أهداف نوع سلاحك الحالي (جو أو أرض)
+	keep -= delta
 	if assist:
-		var pick: Node3D = null
-		var score := 1.2
-		for n in get_tree().get_nodes_in_group("enemies") + get_tree().get_nodes_in_group("ground"):
-			var off: Vector3 = n.position - player.position
-			var a: float = fwd.angle_to(off) * (0.6 if n.is_in_group("enemies") else 1.0)
-			if off.length() < 3000.0 and (a < score or (n == target and a < 1.0)):
-				score = -1.0 if n == target else a
-				pick = n
-		if pick:
-			var wants: bool = pick.is_in_group("ground")
-			if wants != w[7] or ammo[weapon] == 0:
-				for slot in ([1, 2] if wants else [0, 3]):
+		var pick := _nearest(w[7], fwd)
+		# إن لم يوجد هدف من هذا النوع أمامك يبدّل السلاح
+		if pick == null and keep <= 0.0:
+			var other := _nearest(not w[7], fwd)
+			if other:
+				for slot in ([0, 3] if w[7] else [1, 2]):
 					if ammo[slot] > 0:
 						weapon = slot
 						w = L.WEAPONS[slots[slot]]
 						_refresh_pylons()
+						keep = 3.0
+						pick = other
 						break
-		best = pick if pick and pick.is_in_group("ground") == w[7] else null
+		best = pick
 	if best != target:
 		target = best
 		lock = 0.0
@@ -367,3 +366,16 @@ func _refresh_pylons() -> void:
 		m.position = Vector3(side * (2.6 + floorf(k / 2.0) * 1.3), -1.1, 2.0)
 		player.add_child(m)
 		pylons.append(m)
+
+func _nearest(ground: bool, fwd: Vector3) -> Node3D:
+	var pick: Node3D = null
+	var score := 1.5 if ground else 1.2
+	for n in get_tree().get_nodes_in_group("ground" if ground else "enemies"):
+		var off: Vector3 = n.position - player.position
+		var a := fwd.angle_to(off)
+		if off.length() < 3500.0 and a < score:
+			if n == target:
+				return n
+			score = a
+			pick = n
+	return pick

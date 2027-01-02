@@ -27,6 +27,7 @@ var burn := 0.0
 var rates := Vector3.ZERO
 var gload := 1.0
 var cockpit := false
+var cockpit_node: Node3D
 var easy := true
 const World = preload("res://world.gd")
 var sfx = preload("res://sfx.gd").new()
@@ -103,7 +104,7 @@ func _world() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.fog_enabled = true
-	env.fog_density = 0.00008
+	env.fog_density = 0.00005
 	env.fog_light_color = Color(0.62, 0.72, 0.86)
 	env.fog_sky_affect = 0.15
 	var we := WorldEnvironment.new()
@@ -217,6 +218,13 @@ func _physics_process(delta: float) -> void:
 		cam.position = plane.position - plane.basis.z * 4.0 + plane.basis.y * 1.8
 		cam.basis = plane.basis
 	combat.model.visible = not cockpit
+	if cockpit_node == null:
+		_build_cockpit()
+	cockpit_node.visible = cockpit
+	# اهتزاز الكاميرا عند السرعة العالية
+	var shake := 0.06 if i.boost else 0.0
+	cam.h_offset = randf_range(-shake, shake)
+	cam.v_offset = randf_range(-shake, shake)
 	sfx.update(throttle, i.boost, combat.warned)
 	cam.fov = lerpf(cam.fov, 85.0 if i.boost else 70.0, 3.0 * delta)
 	var far: Vector3 = cam.position + sun.basis.z * 1000.0
@@ -231,6 +239,12 @@ func _init_terrain() -> void:
 	land.vertex_color_is_srgb = true
 	land.roughness = 1.0
 	land.metallic_specular = 0.0
+	# حبيبات للصخر والعشب تزيل المظهر الضبابي
+	land.albedo_texture = _noise_map(0.03, false, 0.55)
+	land.uv1_triplanar = true
+	land.uv1_world_triplanar = true
+	land.uv1_scale = Vector3.ONE / 220.0
+	land.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
 func _height(x: float, z: float) -> float:
 	var v := noise.get_noise_2d(x, z) + 0.12
@@ -265,7 +279,7 @@ func _chunk(k: Vector2i) -> MeshInstance3D:
 			var slope := Vector2(e - w, s - n2).length() / (2.0 * step)
 			var c := Color(0.80, 0.72, 0.52).lerp(Color(0.30, 0.47, 0.20), smoothstep(10.0, 22.0, h))
 			c = c.lerp(Color(0.50, 0.44, 0.36), maxf(smoothstep(0.45, 0.8, slope), smoothstep(170.0, 240.0, h)))
-			c = c.lerp(Color(0.93, 0.94, 0.96), smoothstep(260.0, 310.0, h))
+			c = c.lerp(Color(0.93, 0.94, 0.96), smoothstep(285.0, 310.0, h))
 			var ao := clampf(1.0 - ((e + w + s + n2) / 4.0 - h) * 0.03, 0.6, 1.0)
 			st.set_color(Color(c.r * ao, c.g * ao, c.b * ao))
 			st.add_vertex(Vector3(p.x, h, p.y))
@@ -452,3 +466,25 @@ func _pbr(m: StandardMaterial3D, scale: float) -> void:
 	m.uv1_triplanar = true
 	m.uv1_world_triplanar = true
 	m.uv1_scale = Vector3.ONE * scale
+
+func _build_cockpit() -> void:
+	cockpit_node = Node3D.new()
+	cam.add_child(cockpit_node)
+	# إن أضفت cockpit.glb يُستخدم بدل القمرة البسيطة
+	if ResourceLoader.exists("res://cockpit.glb"):
+		cockpit_node.add_child(load("res://cockpit.glb").instantiate())
+		return
+	var dark := Color(0.07, 0.08, 0.09)
+	_panel(Vector3(13, 1.4, 0.4), Vector3(0, -2.9, -4), 0.0, dark)
+	_panel(Vector3(3.6, 0.9, 0.4), Vector3(0, -2.15, -4), 0.0, dark)
+	for x in [-1.1, 0.0, 1.1]:
+		_panel(Vector3(0.9, 0.6, 0.05), Vector3(x, -2.25, -3.75), 0.0, Color(0.05, 0.35, 0.2))
+	for side in [-1.0, 1.0]:
+		_panel(Vector3(0.28, 5.5, 0.2), Vector3(side * 5.2, -0.4, -4), side * 0.45, dark)
+		_panel(Vector3(2.5, 0.35, 0.3), Vector3(side * 5.0, -2.1, -4), side * -0.2, dark)
+
+func _panel(size: Vector3, pos: Vector3, tilt: float, c: Color) -> void:
+	var p := _part(_box(size), pos, cockpit_node, c)
+	p.rotation.z = tilt
+	p.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
