@@ -54,7 +54,7 @@ func _ready() -> void:
 	hud.states = [combat.L.read("reflect", false), combat.L.read("rays", true), combat.L.read("blur2", false)]
 	_toggle(0, hud.states[0])
 	_toggle(1, hud.states[1])
-	sun.shadow_enabled = combat.L.read("shadows", true)
+	sun.shadow_enabled = combat.L.read("shadows2", false)
 	add_child(combat)
 	combat.setup(self)
 
@@ -68,7 +68,6 @@ func _part(mesh: Mesh, pos: Vector3, parent: Node3D, c: Color) -> MeshInstance3D
 	var n := MeshInstance3D.new()
 	n.mesh = mesh
 	n.material_override = _mat(c)
-	_pbr(n.material_override, 0.08)
 	n.position = pos
 	parent.add_child(n)
 	return n
@@ -120,12 +119,8 @@ func _world() -> void:
 	probe.visible = false
 	plane.add_child(probe)
 
-func _toggle(id: int, on: bool) -> void:
-	if id == 0:
-		mirror.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
-		sea.material_override.set_shader_parameter("reflect_amount", 1.0 if on else 0.0)
-	elif id == 1:
-		env.fog_sun_scatter = 0.6 if on else 0.0
+func _toggle(_id: int, _on: bool) -> void:
+	pass  # ألغيت مؤثرات الشاشة والانعكاس
 
 func _reset() -> void:
 	plane.position = Vector3(0, 650, 0)
@@ -215,20 +210,20 @@ func _physics_process(delta: float) -> void:
 	var far: Vector3 = cam.position + sun.basis.z * 1000.0
 	var uv: Vector2 = cam.unproject_position(far) / get_viewport().get_visible_rect().size
 	hud.set_sun(uv, not cam.is_position_behind(far))
-	_mirror()
 	hud.show_data(speed * 3.6, plane.position.y, plane.basis, throttle, stalled)
 
 func _init_terrain() -> void:
 	noise.frequency = 0.0006
 	noise.fractal_octaves = 4
-	land.shader = load("res://terrain.gdshader")
-	land.set_shader_parameter("grain", _noise_map(0.04, false, 0.2))
-	land.set_shader_parameter("bumps", _noise_map(0.05, true))
+	land.vertex_color_use_as_albedo = true
+	land.vertex_color_is_srgb = true
+	land.roughness = 1.0
+	land.metallic_specular = 0.0
 
 func _height(x: float, z: float) -> float:
 	var v := noise.get_noise_2d(x, z) + 0.12
 	var flat := smoothstep(150.0, 450.0, absf(x)) + smoothstep(850.0, 1200.0, absf(z))
-	return lerpf(12.0, pow(maxf(v, 0.0), 2.0) * 650.0 + minf(v, 0.0) * 250.0 + 8.0, minf(flat, 1.0))
+	return lerpf(12.0, pow(maxf(v, 0.0), 2.0) * 650.0 + minf(v, 0.0) * 600.0 + 8.0, minf(flat, 1.0))
 
 func _stream(budget: int) -> void:
 	var here := Vector2i(floori(plane.position.x / CHUNK), floori(plane.position.z / CHUNK))
@@ -251,13 +246,16 @@ func _chunk(k: Vector2i) -> MeshInstance3D:
 		for x in CELLS + 1:
 			var p := Vector2(k.x * CHUNK + x * step, k.y * CHUNK + z * step)
 			var h := _height(p.x, p.y)
-			var c := Color(0.76, 0.66, 0.44).lerp(Color(0.16, 0.34, 0.1), smoothstep(10.0, 25.0, h))
-			c = c.lerp(Color(0.45, 0.35, 0.26), smoothstep(150.0, 240.0, h))
-			# إطباق محيطي مخبوز: المنخفضات أغمق
-			var around := (_height(p.x + 90, p.y) + _height(p.x - 90, p.y) + _height(p.x, p.y + 90) + _height(p.x, p.y - 90)) / 4.0
-			var ao := clampf(1.0 - (around - h) * 0.045, 0.35, 1.0)
-			c = c.lerp(Color(0.92, 0.9, 0.88), smoothstep(230.0, 300.0, h))
-			st.set_color(Color(ao, ao, ao))
+			var e := _height(p.x + step, p.y)
+			var w := _height(p.x - step, p.y)
+			var s := _height(p.x, p.y + step)
+			var n2 := _height(p.x, p.y - step)
+			var slope := Vector2(e - w, s - n2).length() / (2.0 * step)
+			var c := Color(0.80, 0.72, 0.52).lerp(Color(0.30, 0.47, 0.20), smoothstep(10.0, 22.0, h))
+			c = c.lerp(Color(0.50, 0.44, 0.36), maxf(smoothstep(0.45, 0.8, slope), smoothstep(170.0, 240.0, h)))
+			c = c.lerp(Color(0.93, 0.94, 0.96), smoothstep(260.0, 310.0, h))
+			var ao := clampf(1.0 - ((e + w + s + n2) / 4.0 - h) * 0.03, 0.6, 1.0)
+			st.set_color(Color(c.r * ao, c.g * ao, c.b * ao))
 			st.add_vertex(Vector3(p.x, h, p.y))
 	var n := CELLS + 1
 	for z in CELLS:
@@ -312,19 +310,6 @@ void fragment() {
 			mi.rotation.x = PI / 2
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			flames.append([mi, nozzle, cfg[1]])
-		var tube := CylinderMesh.new()
-		tube.top_radius = 1.2
-		tube.bottom_radius = 0.6
-		tube.height = 1.0
-		tube.cap_top = false
-		tube.cap_bottom = false
-		var hm := ShaderMaterial.new()
-		hm.shader = load("res://haze.gdshader")
-		var haze := _part(tube, nozzle, plane, Color.WHITE)
-		haze.material_override = hm
-		haze.rotation.x = PI / 2
-		haze.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		flames.append([haze, nozzle, 2.2])
 		_ribbon(nozzle + Vector3(0, 0, 3), 0.5, Color(0.35, 0.32, 0.3, 0.22))
 	for x in [-6.6, 6.6]:
 		_ribbon(Vector3(x, 0.6, 3.5), 0.15, Color(1, 1, 1, 0.3))
@@ -345,7 +330,12 @@ func _update_effects(boost: bool, delta: float) -> void:
 		f[0].position = f[1] + Vector3(0, 0, ln / 2.0)
 		f[0].material_override.set_shader_parameter("power", clampf(0.15 + burn, 0.0, 1.3))
 	for r in ribbons:
-		r[0].push(plane.transform * r[1])
+		# خطوط الأجنحة تظهر فقط في المناورات الحادة
+		if absf(r[1].x) < 2.0 or absf(gload) > 3.0:
+			r[0].push(plane.transform * r[1])
+		else:
+			r[0].pts.clear()
+			r[0].mesh.clear_surfaces()
 
 func explode(at: Vector3) -> void:
 	if at.distance_to(plane.position) < 2500.0:
@@ -393,21 +383,18 @@ func _init_sea() -> void:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(16000, 16000)
 	sea = _part(pm, Vector3(0, SEA, 0), self, Color.WHITE)
-	var wave := NoiseTexture2D.new()
-	wave.noise = FastNoiseLite.new()
-	wave.seamless = true
-	wave.as_normal_map = true
-	var m := ShaderMaterial.new()
-	m.shader = load("res://water.gdshader")
-	m.set_shader_parameter("waves", wave)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.07, 0.28, 0.42)
+	m.roughness = 0.55
 	sea.material_override = m
+	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	sea.layers = 2  # لا يظهر الماء داخل انعكاسه
-	mirror.size = Vector2i(640, 360)
+	mirror.size = Vector2i(64, 64)
+	mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(mirror)
 	mirror.add_child(mirror_cam)
 	mirror_cam.cull_mask = 0xFFFFF & ~2
 	mirror_cam.far = 8000.0
-	m.set_shader_parameter("mirror", mirror.get_texture())
 
 func _mirror() -> void:
 	var flip := Basis.from_scale(Vector3(1, -1, 1))

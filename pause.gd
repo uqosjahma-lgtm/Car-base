@@ -22,7 +22,7 @@ func _ready() -> void:
 	resume = _button("RESUME", _resume, box)
 	_button("RETRY", _retry, box)
 	_button("MAIN MENU", func(): get_tree().change_scene_to_file("res://menu_ui.tscn"), box)
-	for i in 3:
+	for i in 0:
 		var c := CheckButton.new()
 		c.text = ["REFLECT", "RAYS", "BLUR"][i]
 		c.add_theme_font_size_override("font_size", 26)
@@ -42,7 +42,7 @@ func _button(text: String, action: Callable, parent: Node) -> Button:
 
 func open(text: String, can_resume: bool) -> void:
 	title.text = text
-	for i in 3:
+	for i in checks.size():
 		checks[i].set_pressed_no_signal(get_parent().hud.states[i])
 	resume.visible = can_resume
 	box.show()

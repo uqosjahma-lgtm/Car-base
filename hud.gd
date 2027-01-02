@@ -52,6 +52,7 @@ void fragment() {
 		n.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		n.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	draw.draw.connect(_paint)
+	rect.visible = false  # لا معالجة شاشة: صورة حادة
 
 func _size() -> Vector2:
 	return draw.size
