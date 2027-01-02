@@ -22,7 +22,7 @@ func _ready() -> void:
 	resume = _button("RESUME", _resume, box)
 	_button("RETRY", _retry, box)
 	_button("MAIN MENU", func(): get_tree().change_scene_to_file("res://menu_ui.tscn"), box)
-	for i in 0:
+	for i in 1:
 		var c := CheckButton.new()
 		c.text = ["REFLECT", "RAYS", "BLUR"][i]
 		c.add_theme_font_size_override("font_size", 26)
@@ -60,4 +60,4 @@ func _graphics(on: bool, i: int) -> void:
 	var hud = get_parent().hud
 	hud.states[i] = on
 	hud.toggled.emit(i, on)
-	L.write(["reflect", "rays", "blur2"][i], on)
+	L.write(["water_fx", "rays", "blur2"][i], on)

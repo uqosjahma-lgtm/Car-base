@@ -8,6 +8,9 @@ var env := Environment.new()
 var noise := FastNoiseLite.new()
 var land := ShaderMaterial.new()
 var sea: MeshInstance3D
+var water_mat := ShaderMaterial.new()
+var wtime := 0.0
+const Water = preload("res://water_fx.gd")
 var mirror := SubViewport.new()
 var mirror_cam := Camera3D.new()
 const SEA := 6.0
@@ -51,7 +54,7 @@ func _ready() -> void:
 	add_child(sfx)
 	easy = combat.L.read("easy", true)
 	World.airfield(self)
-	hud.states = [combat.L.read("reflect", false), combat.L.read("rays", true), combat.L.read("blur2", false)]
+	hud.states = [combat.L.read("water_fx", true), combat.L.read("rays", true), combat.L.read("blur2", false)]
 	_toggle(0, hud.states[0])
 	_toggle(1, hud.states[1])
 	sun.shadow_enabled = combat.L.read("shadows2", false)
@@ -119,8 +122,9 @@ func _world() -> void:
 	probe.visible = false
 	plane.add_child(probe)
 
-func _toggle(_id: int, _on: bool) -> void:
-	pass  # ألغيت مؤثرات الشاشة والانعكاس
+func _toggle(id: int, on: bool) -> void:
+	if id == 0:
+		water_mat.set_shader_parameter("reflect_amount", 1.0 if on else 0.0)
 
 func _reset() -> void:
 	plane.position = Vector3(0, 650, 0)
@@ -132,6 +136,14 @@ func _reset() -> void:
 
 func _physics_process(delta: float) -> void:
 	var i: Dictionary = hud.read_input()
+	# طفو السفن بنفس معادلة الموج
+	wtime += delta
+	water_mat.set_shader_parameter("t", wtime)
+	for boat in get_tree().get_nodes_in_group("floating"):
+		var x: float = boat.position.x
+		var z: float = boat.position.z
+		boat.position.y = SEA + 5.0 + Water.height(x, z, wtime)
+		boat.rotation.x = clampf((Water.height(x, z - 30.0, wtime) - Water.height(x, z + 30.0, wtime)) / 60.0, -0.03, 0.03)
 	var agility: float = combat.stats[2] / 88.0 * combat.sens
 	i.pitch *= agility
 	i.roll *= agility
@@ -193,7 +205,7 @@ func _physics_process(delta: float) -> void:
 	if plane.position.y < _surface(plane.position.x, plane.position.z) + 3.0:
 		menu.open("CRASHED", false)
 	_stream(1)
-	sea.position = Vector3(plane.position.x, SEA, plane.position.z)
+	sea.position = Vector3(plane.position.x, SEA - 2.5, plane.position.z)  # البحر البعيد
 	_update_effects(i.boost, delta)
 	combat.tick(i, delta)
 	var target: Vector3 = plane.position - fwd * 30.0 + plane.basis.y * 8.0
@@ -270,6 +282,7 @@ func _chunk(k: Vector2i) -> MeshInstance3D:
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # يمنع خطوط الظل المتحركة
 	add_child(m)
 	World.decorate(m, k, CHUNK, self)
+	Water.add_to(m, k, CHUNK, self)
 	return m
 
 func _effects() -> void:
@@ -383,10 +396,8 @@ func _init_sea() -> void:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(16000, 16000)
 	sea = _part(pm, Vector3(0, SEA, 0), self, Color.WHITE)
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.07, 0.28, 0.42)
-	m.roughness = 0.55
-	sea.material_override = m
+	water_mat.shader = load("res://water.gdshader")
+	sea.material_override = water_mat
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	sea.layers = 2  # لا يظهر الماء داخل انعكاسه
 	mirror.size = Vector2i(64, 64)

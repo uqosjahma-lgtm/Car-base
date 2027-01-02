@@ -51,6 +51,8 @@ func _ground() -> void:
 	if sam:
 		t.set_meta("sam", randf_range(5.0, 9.0))
 	t.add_to_group("ground")
+	if at_sea:
+		t.add_to_group("floating")
 	# عمود أحمر يدل على مكان الهدف
 	var beam: Node3D = main._part(main._box(Vector3(1.5, 90, 1.5)), Vector3(0, 60, 0), t, Color(1.0, 0.1, 0.05))
 	beam.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
