@@ -13,7 +13,8 @@ var mirror_cam := Camera3D.new()
 const SEA := 6.0
 var chunks := {}  # Vector2i -> MeshInstance3D
 const CHUNK := 1600.0
-const CELLS := 48
+const CELLS := 56
+var maps := {}  # خرائط ضجيج مشتركة
 var sun := DirectionalLight3D.new()
 const Trail = preload("res://trail.gd")
 const Missile = preload("res://missile.tscn")
@@ -67,6 +68,7 @@ func _part(mesh: Mesh, pos: Vector3, parent: Node3D, c: Color) -> MeshInstance3D
 	var n := MeshInstance3D.new()
 	n.mesh = mesh
 	n.material_override = _mat(c)
+	_pbr(n.material_override, 0.08)
 	n.position = pos
 	parent.add_child(n)
 	return n
@@ -241,6 +243,9 @@ func _init_terrain() -> void:
 	land.uv1_triplanar = true
 	land.uv1_world_triplanar = true
 	land.uv1_scale = Vector3.ONE * 0.01
+	land.normal_scale = 1.4
+	land.roughness = 1.0
+	land.roughness_texture = _noise_map(0.05, false, 0.65)
 
 func _height(x: float, z: float) -> float:
 	var v := noise.get_noise_2d(x, z) + 0.12
@@ -272,7 +277,7 @@ func _chunk(k: Vector2i) -> MeshInstance3D:
 			c = c.lerp(Color(0.45, 0.35, 0.26), smoothstep(150.0, 240.0, h))
 			# إطباق محيطي مخبوز: المنخفضات أغمق
 			var around := (_height(p.x + 90, p.y) + _height(p.x - 90, p.y) + _height(p.x, p.y + 90) + _height(p.x, p.y - 90)) / 4.0
-			var ao := clampf(1.0 - (around - h) * 0.03, 0.45, 1.0)
+			var ao := clampf(1.0 - (around - h) * 0.045, 0.35, 1.0)
 			c = c.lerp(Color(0.92, 0.9, 0.88), smoothstep(230.0, 300.0, h))
 			st.set_color(Color(c.r * ao, c.g * ao, c.b * ao))
 			st.add_vertex(Vector3(p.x, h, p.y))
@@ -426,3 +431,34 @@ func _polish(root: Node) -> void:
 			var m = mi.get_active_material(s)
 			if m is StandardMaterial3D:
 				m.roughness = clampf(m.roughness, 0.25, 0.55)
+
+func _noise_map(freq: float, normal: bool, low := 0.0) -> NoiseTexture2D:
+	var key := [freq, normal, low]
+	if maps.has(key):
+		return maps[key]
+	var n := FastNoiseLite.new()
+	n.frequency = freq
+	n.fractal_octaves = 4
+	var tex := NoiseTexture2D.new()
+	tex.noise = n
+	tex.seamless = true
+	tex.generate_mipmaps = true
+	tex.as_normal_map = normal
+	if low > 0.0:
+		var ramp := Gradient.new()
+		ramp.set_color(0, Color(low, low, low))
+		ramp.set_color(1, Color.WHITE)
+		tex.color_ramp = ramp
+	maps[key] = tex
+	return tex
+
+func _pbr(m: StandardMaterial3D, scale: float) -> void:
+	# خامة PBR إجرائية: لون وخشونة ونتوءات
+	m.albedo_texture = _noise_map(0.03, false, 0.7)
+	m.roughness = 0.9
+	m.roughness_texture = _noise_map(0.05, false, 0.65)
+	m.normal_enabled = true
+	m.normal_texture = _noise_map(0.08, true)
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE * scale
