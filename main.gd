@@ -6,7 +6,7 @@ var cam := Camera3D.new()
 var probe := ReflectionProbe.new()
 var env := Environment.new()
 var noise := FastNoiseLite.new()
-var land := StandardMaterial3D.new()
+var land := ShaderMaterial.new()
 var sea: MeshInstance3D
 var mirror := SubViewport.new()
 var mirror_cam := Camera3D.new()
@@ -96,7 +96,8 @@ func _world() -> void:
 	n3.seamless = true
 	sm.set_shader_parameter("noise", n3)
 	sky.sky_material = sm
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.15
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.fog_enabled = true
@@ -220,32 +221,9 @@ func _physics_process(delta: float) -> void:
 func _init_terrain() -> void:
 	noise.frequency = 0.0006
 	noise.fractal_octaves = 4
-	land.vertex_color_use_as_albedo = true
-	land.vertex_color_is_srgb = true
-	land.roughness = 0.85
-	var grain := NoiseTexture2D.new()
-	var gn := FastNoiseLite.new()
-	gn.frequency = 0.03
-	grain.noise = gn
-	grain.seamless = true
-	var ramp := Gradient.new()
-	ramp.set_color(0, Color(0.65, 0.65, 0.65))
-	ramp.set_color(1, Color.WHITE)
-	grain.color_ramp = ramp
-	land.albedo_texture = grain
-	var bump := FastNoiseLite.new()
-	var tex := NoiseTexture2D.new()
-	tex.noise = bump
-	tex.seamless = true
-	tex.as_normal_map = true
-	land.normal_enabled = true
-	land.normal_texture = tex
-	land.uv1_triplanar = true
-	land.uv1_world_triplanar = true
-	land.uv1_scale = Vector3.ONE * 0.01
-	land.normal_scale = 1.4
-	land.roughness = 1.0
-	land.roughness_texture = _noise_map(0.05, false, 0.65)
+	land.shader = load("res://terrain.gdshader")
+	land.set_shader_parameter("grain", _noise_map(0.04, false, 0.2))
+	land.set_shader_parameter("bumps", _noise_map(0.05, true))
 
 func _height(x: float, z: float) -> float:
 	var v := noise.get_noise_2d(x, z) + 0.12
@@ -279,7 +257,7 @@ func _chunk(k: Vector2i) -> MeshInstance3D:
 			var around := (_height(p.x + 90, p.y) + _height(p.x - 90, p.y) + _height(p.x, p.y + 90) + _height(p.x, p.y - 90)) / 4.0
 			var ao := clampf(1.0 - (around - h) * 0.045, 0.35, 1.0)
 			c = c.lerp(Color(0.92, 0.9, 0.88), smoothstep(230.0, 300.0, h))
-			st.set_color(Color(c.r * ao, c.g * ao, c.b * ao))
+			st.set_color(Color(ao, ao, ao))
 			st.add_vertex(Vector3(p.x, h, p.y))
 	var n := CELLS + 1
 	for z in CELLS:
@@ -333,6 +311,19 @@ void fragment() {
 			mi.rotation.x = PI / 2
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			flames.append([mi, nozzle, cfg[1]])
+		var tube := CylinderMesh.new()
+		tube.top_radius = 1.2
+		tube.bottom_radius = 0.6
+		tube.height = 1.0
+		tube.cap_top = false
+		tube.cap_bottom = false
+		var hm := ShaderMaterial.new()
+		hm.shader = load("res://haze.gdshader")
+		var haze := _part(tube, nozzle, plane, Color.WHITE)
+		haze.material_override = hm
+		haze.rotation.x = PI / 2
+		haze.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		flames.append([haze, nozzle, 2.2])
 		_ribbon(nozzle + Vector3(0, 0, 3), 0.5, Color(0.35, 0.32, 0.3, 0.22))
 	for x in [-6.6, 6.6]:
 		_ribbon(Vector3(x, 0.6, 3.5), 0.15, Color(1, 1, 1, 0.3))

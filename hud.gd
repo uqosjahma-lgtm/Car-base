@@ -27,6 +27,13 @@ void fragment() {
 	vec3 c = vec3(0.0);
 	for (int i = 0; i < 4; i++) c += texture(screen, SCREEN_UV - d * float(i)).rgb;
 	c /= 4.0;
+	// وهج خفيف حول المناطق الساطعة
+	vec3 glow = vec3(0.0);
+	for (int i = 0; i < 8; i++) {
+		float an = float(i) * 0.785;
+		glow += max(texture(screen, SCREEN_UV + vec2(cos(an) * 0.006, sin(an) * 0.011)).rgb - 0.8, vec3(0.0));
+	}
+	c += glow * 0.35;
 	if (rays > 0.0) {
 		vec2 step_uv = (sun - SCREEN_UV) / 16.0;
 		float light = 0.0;
@@ -119,7 +126,7 @@ func set_sun(uv: Vector2, ahead: bool) -> void:
 	fx.set_shader_parameter("rays", 0.3 if ahead and states[1] else 0.0)
 
 func _text(p: Vector2, s: String, c := Color.WHITE) -> void:
-	draw.draw_string(ThemeDB.fallback_font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, c)
+	draw.draw_string(ThemeDB.fallback_font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, c)
 
 func _paint() -> void:
 	var s := _size()
@@ -133,16 +140,17 @@ func _paint() -> void:
 		if f.role == "left" or f.role == "right":
 			draw.draw_arc(f.start, 100, 0, TAU, 32, Color(1, 1, 1, 0.5), 3)
 			draw.draw_circle(f.start + (f.pos - f.start).limit_length(100), 34, Color(1, 1, 1, 0.5))
-	draw.draw_circle(_boost_pos(), 70, Color(1, 0.4, 0.1, 0.6))
+	draw.draw_circle(_boost_pos(), 60, Color(1, 0.4, 0.1, 0.3))
 	_text(_boost_pos() + Vector2(-50, 10), "BOOST")
-	draw.draw_circle(_fire_pos(), 70, Color(0.8, 0.05, 0.05, 0.7 if cd == 0.0 and ammo > 0 else 0.3))
+	draw.draw_circle(_fire_pos(), 60, Color(0.8, 0.05, 0.05, 0.4 if cd <= 0.0 else 0.2))
 	_text(_fire_pos() + Vector2(-42, -4), "FIRE")
 	if info:
 		_text(_fire_pos() + Vector2(-42, 30), "x %d" % info.ammo)
 		_text(Vector2(24, 170), "%s | %s" % [info.jet, info.wpn])
 		_text(Vector2(24, 210), "HP %d   KILLS %s" % [info.hp, info.kills])
 		for k in EXTRA:
-			draw.draw_circle(s + EXTRA[k], 70, Color(0, 0, 0, 0.5))
+			draw.draw_circle(s + EXTRA[k], 52, Color(0, 0, 0, 0.22))
+			draw.draw_arc(s + EXTRA[k], 52, 0, TAU, 32, Color(1, 1, 1, 0.35), 2)
 			var label: String = {"flare": "FLARE %d" % info.fl, "wpn": "WPN", "cam": "CAM"}[k]
 			_text(s + EXTRA[k] + Vector2(-55, 10), label)
 		for m in info.marks:
@@ -155,13 +163,13 @@ func _paint() -> void:
 			var tip: Vector2 = s / 2.0 + info.arrow * 250.0
 			draw.draw_colored_polygon(PackedVector2Array([tip + info.arrow * 30.0, tip + info.arrow.orthogonal() * 14.0, tip - info.arrow.orthogonal() * 14.0]), Color.ORANGE_RED)
 		if info.splash:
-			_text(Vector2(s.x / 2 - 80, 180), "SPLASH ONE!", Color.YELLOW)
+			_text(Vector2(s.x / 2 - 80, 215), "SPLASH ONE!", Color.YELLOW)
 		if info.warn:
-			_text(Vector2(s.x / 2 - 120, 110), "MISSILE! FLARE", Color.RED)
+			_text(Vector2(s.x / 2 - 120, 165), "MISSILE! USE FLARE", Color.RED)
 	if cd > 0.0:
 		draw.draw_arc(_fire_pos(), 78, -PI / 2, -PI / 2 + TAU * cd / 0.5, 32, Color.WHITE, 5)
 	for i in 3:
-		draw.draw_rect(_toggle_rect(i), Color(0.1, 0.6, 0.2, 0.7) if states[i] else Color(0, 0, 0, 0.5))
+		draw.draw_rect(_toggle_rect(i), Color(0.1, 0.6, 0.2, 0.35) if states[i] else Color(0, 0, 0, 0.2))
 		_text(_toggle_rect(i).position + Vector2(12, 40), NAMES[i])
 
 func _flight_hud(s: Vector2, b: Basis) -> void:
