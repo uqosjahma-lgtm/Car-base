@@ -7,6 +7,8 @@ var slots: Array = [0, 2, 3, 4]
 var goal := 3
 var sens := 1.0
 var warned := false
+var pylons: Array = []
+var splash := 0.0
 var stats: Array = []
 var main: Node3D
 var player: Node3D
@@ -87,6 +89,7 @@ func set_jet(i: int) -> void:
 	main.ribbons[-2][1] = Vector3(-half, 0.3, 3.0)
 	main.ribbons[-1][1] = Vector3(half, 0.3, 3.0)
 	rearm()
+	_refresh_pylons()
 
 func rearm() -> void:
 	ammo = L.read("ammo", [6, 4, 2, 480]).duplicate()
@@ -109,18 +112,7 @@ func _enemy() -> void:
 
 func _launch(from: Node3D, pattern: String, at: Node3D, vel: Vector3, offset: Vector3) -> Node3D:
 	var m: Node3D = Missile.instantiate()
-	var src: Node3D = armory.find_child(pattern, true, false)
-	if src:
-		var x := src.transform
-		var p := src.get_parent()
-		while p and p != armory:
-			if p is Node3D:
-				x = p.transform * x
-			p = p.get_parent()
-		var copy: Node3D = src.duplicate()
-		copy.transform = x
-		copy.position -= _box(copy, x).get_center()
-		m.add_child(copy)
+	m.add_child(_weapon_mesh(pattern))
 	m.game = self
 	m.target = at
 	m.vel = vel
@@ -156,6 +148,7 @@ func hit(v: Node3D) -> void:
 
 func _score() -> void:
 	kills += 1
+	splash = 2.5
 	L.write("credits", L.read("credits", 0) + 500)
 	if kills == goal:
 		main.menu.open("VICTORY", false)
@@ -184,11 +177,15 @@ func _pressed(i: Dictionary, key: String) -> bool:
 func tick(i: Dictionary, delta: float) -> void:
 	cool -= delta
 	flare_cool -= delta
+	splash -= delta
+	for p in pylons:
+		p.visible = not main.cockpit
 	if _pressed(i, "cam"):
 		main.cockpit = not main.cockpit
 	if _pressed(i, "wpn"):
 		weapon = (weapon + 1) % 4
 		lock = 0.0
+		_refresh_pylons()
 	var w: Array = L.WEAPONS[slots[weapon]]
 	var fwd := -player.basis.z
 	var best: Node3D = null
@@ -258,7 +255,9 @@ func tick(i: Dictionary, delta: float) -> void:
 			_gun()
 			_info(marks, w, locked, warn)
 			return
-		var m := _launch(player, w[1], target if locked else null, main.vel + fwd * 80.0, Vector3(3.5 * wing, -1.8, -1.0))
+		var m := _launch(player, w[1], target if locked else null, main.vel + fwd * 15.0, pylons.back().position if pylons else Vector3(3.5 * wing, -1.8, -1.0))
+		if pylons:
+			pylons.pop_back().queue_free()
 		m.turn = w[4]
 		m.top = w[5]
 		m.ir = w[6]
@@ -273,4 +272,55 @@ func _info(marks: Array, w: Array, locked: bool, warn: bool) -> void:
 			mk[2] = 2 if locked else 1
 		else:
 			mk[2] = 3 if mk[2].is_in_group("ground") else 0
-	main.hud.info = {"marks": marks, "jet": L.JETS[jet][0], "wpn": w[0], "ammo": ammo[weapon], "fl": flares, "hp": hp, "kills": "%d/%d" % [kills, goal], "warn": warn}
+	var arrow := Vector2.ZERO
+	var nearest := INF
+	for e in get_tree().get_nodes_in_group("enemies"):
+		var local: Vector3 = player.basis.inverse() * (e.position - player.position)
+		if local.length() < nearest:
+			nearest = local.length()
+			var ahead := local.z < 0.0 and Vector2(local.x, local.y).length() < -local.z * 0.6
+			arrow = Vector2.ZERO if ahead else Vector2(local.x, -local.y).normalized()
+	main.hud.info = {"arrow": arrow, "splash": splash > 0.0, "marks": marks, "jet": L.JETS[jet][0], "wpn": w[0], "ammo": ammo[weapon], "fl": flares, "hp": hp, "kills": "%d/%d" % [kills, goal], "warn": warn}
+
+func _weapon_mesh(pattern: String) -> Node3D:
+	var holder := Node3D.new()
+	var src: Node3D = armory.find_child(pattern, true, false)
+	if src == null:
+		push_warning("weapon mesh not found: " + pattern)
+		var fb: Node3D = main._part(main._box(Vector3(0.35, 0.35, 3.0)), Vector3.ZERO, holder, Color(0.8, 0.8, 0.82))
+		return holder
+	var x := src.transform
+	var p := src.get_parent()
+	while p and p != armory:
+		if p is Node3D:
+			x = p.transform * x
+		p = p.get_parent()
+	var copy: Node3D = src.duplicate()
+	copy.transform = x
+	copy.position -= _box(copy, x).get_center()
+	holder.add_child(copy)
+	holder.scale = Vector3.ONE * 1.35
+	# معدن مطلي بدل المظهر البلاستيكي
+	for mi in copy.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			var mat = mi.mesh.surface_get_material(s)
+			if mat is StandardMaterial3D:
+				mat.metallic = 0.55
+				mat.roughness = 0.32
+				mat.rim_enabled = true
+				mat.rim = 0.35
+	return holder
+
+func _refresh_pylons() -> void:
+	for p in pylons:
+		p.queue_free()
+	pylons.clear()
+	var pattern: String = L.WEAPONS[slots[weapon]][1]
+	if pattern == "":
+		return
+	for k in mini(ammo[weapon], 6):
+		var side := 1.0 if k % 2 == 0 else -1.0
+		var m := _weapon_mesh(pattern)
+		m.position = Vector3(side * (2.6 + floorf(k / 2.0) * 1.3), -1.1, 2.0)
+		player.add_child(m)
+		pylons.append(m)

@@ -151,6 +151,11 @@ func _paint() -> void:
 			_text(m[0] + Vector2(-28, 60), "%d m" % m[1], col)
 			if m[2] == 2:
 				_text(m[0] + Vector2(-40, -38), "LOCK", col)
+		if info.arrow != Vector2.ZERO:
+			var tip: Vector2 = s / 2.0 + info.arrow * 250.0
+			draw.draw_colored_polygon(PackedVector2Array([tip + info.arrow * 30.0, tip + info.arrow.orthogonal() * 14.0, tip - info.arrow.orthogonal() * 14.0]), Color.ORANGE_RED)
+		if info.splash:
+			_text(Vector2(s.x / 2 - 80, 180), "SPLASH ONE!", Color.YELLOW)
 		if info.warn:
 			_text(Vector2(s.x / 2 - 120, 110), "MISSILE! FLARE", Color.RED)
 	if cd > 0.0:

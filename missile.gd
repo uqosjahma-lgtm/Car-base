@@ -12,10 +12,27 @@ var turn := 1.5
 var top := 650.0
 var seen := {}
 var bomb := false
+var age := 0.0
+var flame: MeshInstance3D
 var trail: MeshInstance3D
 
 func _ready() -> void:
 	add_to_group("missiles")
+	flame = MeshInstance3D.new()
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.0
+	cone.bottom_radius = 0.4
+	cone.height = 3.0
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fm.albedo_color = Color(1.0, 0.65, 0.2, 0.85)
+	cone.material = fm
+	flame.mesh = cone
+	flame.rotation.x = PI / 2
+	flame.position.z = 3.8
+	flame.visible = false
+	add_child(flame)
 	trail = Trail.new()
 	trail.width = 0.7
 	trail.color = Color(0.9, 0.9, 0.9, 0.6)
@@ -23,6 +40,10 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	life -= delta
+	age += delta
+	var lit := age > 0.3 and not bomb  # يسقط أولاً ثم يشتعل المحرك
+	flame.visible = lit
+	flame.scale.y = randf_range(0.8, 1.25)
 	var dir := vel.normalized()
 	if ir:
 		for f in get_tree().get_nodes_in_group("flares"):
@@ -31,11 +52,13 @@ func _physics_process(delta: float) -> void:
 				seen[id] = true
 				if randf() < 0.45:
 					target = f
-	if is_instance_valid(target):
+	if age > 0.3 and is_instance_valid(target):
 		var to := target.global_position - global_position
 		if dir.angle_to(to) < 1.4 and dir.angle_to(to) > 0.002:
 			dir = dir.slerp(to.normalized(), minf(1.0, turn * delta)).normalized()
-	vel = dir * minf(vel.length() + (0.0 if bomb else 250.0) * delta, top)
+	vel = dir * minf(vel.length() + (180.0 if lit else 0.0) * delta, top)
+	if age <= 0.3:
+		vel.y -= 18.0 * delta
 	if bomb:
 		vel.y -= 30.0 * delta
 	var from := global_position
@@ -53,7 +76,8 @@ func _physics_process(delta: float) -> void:
 	global_position = next
 	if absf(dir.y) < 0.99:
 		look_at(next + dir)
-	trail.push(next - dir * 1.6)
+	if lit:
+		trail.push(next - dir * 2.4)
 
 func _end(at: Vector3) -> void:
 	game.main.explode(at)
