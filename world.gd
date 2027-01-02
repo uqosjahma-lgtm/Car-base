@@ -103,7 +103,10 @@ static func decorate(chunk: Node3D, k: Vector2i, size: float, main: Node3D) -> v
 		main._part(roof, Vector3(x, h + 9.5, z), chunk, Color(0.65, 0.2, 0.12))
 
 static func airfield(main: Node3D) -> void:
-	city(main)
+	city(main, Vector2(550, -700), 7)
+	city(main, land(main, Vector2(1300, -3000)), 11)
+	city(main, land(main, Vector2(-2400, -2600)), 23)
+	city(main, land(main, Vector2(-900, 1800)), 31)
 	main._part(main._box(Vector3(70, 1, 1500)), Vector3(0, 12.2, 0), main, Color(0.16, 0.16, 0.18))
 	for i in range(-7, 8):
 		main._part(main._box(Vector3(3, 1, 40)), Vector3(0, 12.4, i * 95.0), main, Color.WHITE)
@@ -128,13 +131,23 @@ static func sam(main: Node3D, pos: Vector3) -> Node3D:
 	main._part(main._box(Vector3(7, 5, 0.6)), Vector3(0, 5, 8), t, Color(0.6, 0.62, 0.65))
 	return t
 
-static func city(main: Node3D) -> void:
+static func land(main: Node3D, at: Vector2) -> Vector2:
+	# أقرب نقطة على اليابسة
+	for r in 20:
+		for a in 8:
+			var p: Vector2 = at + Vector2.from_angle(a * TAU / 8.0) * r * 90.0
+			var h: float = main._height(p.x, p.y)
+			if h > 11.0 and h < 110.0:
+				return p
+	return at
+
+static func city(main: Node3D, origin: Vector2, seed_id: int) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	for i in 8:
-		for j in 8:
-			var x := 550.0 + i * 55.0
-			var z := -700.0 + j * 55.0
+	rng.seed = seed_id
+	for i in 6:
+		for j in 6:
+			var x := origin.x + i * 55.0
+			var z := origin.y + j * 55.0
 			var ground: float = main._height(x, z)
 			if ground < 10.0 or ground > 150.0:
 				continue

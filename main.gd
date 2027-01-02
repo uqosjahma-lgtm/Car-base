@@ -27,6 +27,7 @@ var burn := 0.0
 var rates := Vector3.ZERO
 var gload := 1.0
 var cockpit := false
+var missions = preload("res://missions.gd").new()
 var cockpit_node: Node3D
 var easy := true
 const World = preload("res://world.gd")
@@ -61,6 +62,8 @@ func _ready() -> void:
 	sun.shadow_enabled = combat.L.read("shadows2", false)
 	add_child(combat)
 	combat.setup(self)
+	add_child(missions)
+	missions.setup(self)
 
 func _mat(c: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -209,6 +212,7 @@ func _physics_process(delta: float) -> void:
 	sea.position = Vector3(plane.position.x, SEA - 2.5, plane.position.z)  # البحر البعيد
 	_update_effects(i.boost, delta)
 	combat.tick(i, delta)
+	missions.tick(delta)
 	var target: Vector3 = plane.position - fwd * 30.0 + plane.basis.y * 8.0
 	# المسافة تُحسب نسبةً للطائرة حتى لا تتأخر الكاميرا عند السرعة
 	var offset := cam.position - (plane.position - vel * delta)

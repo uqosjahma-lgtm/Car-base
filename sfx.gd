@@ -8,6 +8,7 @@ func _ready() -> void:
 	_add("engine", 1.0, true, -10.0, func(_t, low): return low * 3.0)
 	_add("warn", 0.4, true, -12.0, func(t, _low): return sin(TAU * 900.0 * t) * float(t < 0.2))
 	_add("launch", 1.2, false, -4.0, func(t, low): return (randf_range(-0.4, 0.4) + low) * exp(-2.5 * t))
+	_add("radio", 0.25, false, -8.0, func(t, _low): return randf_range(-0.5, 0.5) if t < 0.12 else sin(TAU * 1200.0 * t) * 0.4)
 	_add("boom", 2.0, false, 0.0, func(t, low): return low * 5.0 * exp(-2.0 * t))
 
 func _add(id: String, secs: float, loop: bool, db: float, fn: Callable) -> void:

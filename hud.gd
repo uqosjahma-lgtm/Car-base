@@ -8,6 +8,9 @@ var fingers := {}  # finger -> {role, start, pos}
 var data := {"spd": 0.0, "alt": 0.0, "b": Basis.IDENTITY, "thr": 0.0, "stall": false}
 var draw := Control.new()
 var ammo := 8
+var radio := ""
+var objective := ""
+var way: Array = []
 var flight := {}
 var cd := 0.0
 var info := {}
@@ -166,6 +169,19 @@ func _paint() -> void:
 		_text(Vector2(44, s.y - 66), "G %.1f   AOA %.0f" % [flight.g, flight.aoa], green, 20)
 		_text(Vector2(44, s.y - 38), "MACH %.2f" % flight.mach, green, 20)
 	_flight_hud(s, data.b)
+	if objective != "":
+		_center(52, objective, Color(1.0, 0.85, 0.3), 24)
+	if radio != "":
+		_center(s.y - 30, radio, Color(0.6, 1.0, 0.75), 22)
+	if way:
+		var p: Vector2 = way[0]
+		if p.x > 0.0 and p.x < s.x and p.y > 0.0 and p.y < s.y:
+			draw.draw_arc(p, 18, 0, TAU, 4, Color.GOLD, 3)
+			_text(p + Vector2(-28, 44), "%d m" % way[1], Color.GOLD, 18)
+		else:
+			var tip: Vector2 = s / 2.0 + way[2] * 200.0
+			var d: Vector2 = way[2]
+			draw.draw_colored_polygon(PackedVector2Array([tip + d * 24.0, tip + d.orthogonal() * 12.0, tip - d.orthogonal() * 12.0]), Color.GOLD)
 	# التحذيرات: كل واحد في سطر مستقل
 	if info and info.warn and Time.get_ticks_msec() % 600 < 400:
 		_center(120, "MISSILE WARNING", Color(1.0, 0.3, 0.3), 30)

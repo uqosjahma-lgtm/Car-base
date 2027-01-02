@@ -38,7 +38,7 @@ func setup(m: Node3D) -> void:
 	sens = L.read("sens", 1.0)
 	assist = L.read("aim", true)
 	var m_id: int = L.read("mission", 0)
-	goal = 3 + m_id * 3
+	goal = 9999
 	set_jet(L.read("jet", 0))
 	for i in 2 + m_id:
 		_enemy()
@@ -150,7 +150,6 @@ func hit(v: Node3D) -> void:
 		v.remove_from_group("ground")
 		v.queue_free()
 		_score()
-		_ground()
 
 func _score() -> void:
 	kills += 1
@@ -322,7 +321,7 @@ func _info(marks: Array, w: Array, locked: bool, warn: bool) -> void:
 			nearest = local.length()
 			var ahead := local.z < 0.0 and Vector2(local.x, local.y).length() < -local.z * 0.6
 			arrow = Vector2.ZERO if ahead else Vector2(local.x, -local.y).normalized()
-	main.hud.info = {"arrow": arrow, "splash": splash > 0.0, "marks": marks, "jet": L.JETS[jet][0], "wpn": w[0], "ammo": ammo[weapon], "fl": flares, "hp": hp, "kills": "%d/%d" % [kills, goal], "warn": warn}
+	main.hud.info = {"arrow": arrow, "splash": splash > 0.0, "marks": marks, "jet": L.JETS[jet][0], "wpn": w[0], "ammo": ammo[weapon], "fl": flares, "hp": hp, "kills": str(kills), "warn": warn}
 
 func _weapon_mesh(pattern: String) -> Node3D:
 	var holder := Node3D.new()
