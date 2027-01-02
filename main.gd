@@ -6,7 +6,7 @@ var cam := Camera3D.new()
 var probe := ReflectionProbe.new()
 var env := Environment.new()
 var noise := FastNoiseLite.new()
-var land := ShaderMaterial.new()
+var land := StandardMaterial3D.new()
 var sea: MeshInstance3D
 var water_mat := ShaderMaterial.new()
 var wtime := 0.0

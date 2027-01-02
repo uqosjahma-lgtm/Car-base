@@ -7,6 +7,8 @@ var slots: Array = [0, 2, 3, 4]
 var goal := 3
 var sens := 1.0
 var warned := false
+var assist := true
+var reload := 0.0
 var pylons: Array = []
 var splash := 0.0
 var stats: Array = []
@@ -33,6 +35,7 @@ func setup(m: Node3D) -> void:
 	armory = load("res://weapons.glb").instantiate()
 	slots[0] = L.read("a2a", 0)
 	sens = L.read("sens", 1.0)
+	assist = L.read("aim", true)
 	var m_id: int = L.read("mission", 0)
 	goal = 3 + m_id * 3
 	set_jet(L.read("jet", 0))
@@ -164,7 +167,7 @@ func _gun() -> void:
 	tw.tween_callback(tracer.queue_free)
 	for v in get_tree().get_nodes_in_group("enemies") + get_tree().get_nodes_in_group("ground"):
 		var to: Vector3 = v.position - player.position
-		if to.length() < 1200.0 and fwd.angle_to(to) < 0.04:
+		if to.length() < 1200.0 and fwd.angle_to(to) < (0.15 if assist else 0.04):
 			var left: int = v.get_meta("hp", 100) - 8
 			v.set_meta("hp", left)
 			if left <= 0:
@@ -247,12 +250,37 @@ func tick(i: Dictionary, delta: float) -> void:
 			m.turn = 0.8
 			m.top = 330.0
 		g.set_meta("sam", wait)
+	# إعادة تعبئة السلاح الفارغ تلقائياً
+	reload = reload + delta if ammo[weapon] == 0 else 0.0
+	if reload > 6.0:
+		ammo[weapon] = L.read("ammo", [6, 4, 2, 480])[weapon]
+		_refresh_pylons()
+	# التصويب المساعد: يختار الهدف والسلاح المناسب
+	if assist:
+		var pick: Node3D = null
+		var score := 1.2
+		for n in get_tree().get_nodes_in_group("enemies") + get_tree().get_nodes_in_group("ground"):
+			var off: Vector3 = n.position - player.position
+			var a: float = fwd.angle_to(off) * (0.6 if n.is_in_group("enemies") else 1.0)
+			if off.length() < 3000.0 and (a < score or (n == target and a < 1.0)):
+				score = -1.0 if n == target else a
+				pick = n
+		if pick:
+			var wants: bool = pick.is_in_group("ground")
+			if wants != w[7] or ammo[weapon] == 0:
+				for slot in ([1, 2] if wants else [0, 3]):
+					if ammo[slot] > 0:
+						weapon = slot
+						w = L.WEAPONS[slots[slot]]
+						_refresh_pylons()
+						break
+		best = pick if pick and pick.is_in_group("ground") == w[7] else null
 	if best != target:
 		target = best
 		lock = 0.0
 	elif target:
 		lock += delta
-	var locked: bool = target != null and lock >= w[3]
+	var locked: bool = target != null and lock >= w[3] * (0.25 if assist else 1.0)
 	for ms in get_tree().get_nodes_in_group("missiles"):
 		if ms.hostile and is_instance_valid(ms.target) and ms.target == player:
 			warn = true
@@ -273,7 +301,7 @@ func tick(i: Dictionary, delta: float) -> void:
 		var m := _launch(player, w[1], target if locked else null, main.vel + fwd * 15.0, pylons.back().position if pylons else Vector3(3.5 * wing, -1.8, -1.0))
 		if pylons:
 			pylons.pop_back().queue_free()
-		m.turn = w[4]
+		m.turn = w[4] * (3.0 if assist else 1.0)
 		m.top = w[5]
 		m.ir = w[6]
 		m.bomb = slots[weapon] == 3

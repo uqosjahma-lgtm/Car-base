@@ -2,30 +2,68 @@ extends RefCounted
 ## أشجار وقرى ومدرج وأهداف أرضية
 
 static var tree: ArrayMesh
+static var tree2: ArrayMesh
+static var glass: StandardMaterial3D
 
-static func _tree() -> ArrayMesh:
-	var mesh := ArrayMesh.new()
-	for d in [[0.6, 0.8, 4.0, 2.0, Color(0.3, 0.18, 0.08)], [0.0, 4.0, 11.0, 9.0, Color(0.07, 0.26, 0.08)]]:
-		var c := CylinderMesh.new()
-		c.top_radius = d[0]
-		c.bottom_radius = d[1]
-		c.height = d[2]
-		c.radial_segments = 6
-		c.rings = 0
-		var st := SurfaceTool.new()
-		st.append_from(c, 0, Transform3D(Basis.IDENTITY, Vector3(0, d[3], 0)))
-		var m := StandardMaterial3D.new()
-		m.albedo_color = d[4]
-		st.set_material(m)
-		st.commit(mesh)
-	return mesh
+static func _add(mesh: ArrayMesh, shape: PrimitiveMesh, y: float, c: Color) -> void:
+	var st := SurfaceTool.new()
+	st.append_from(shape, 0, Transform3D(Basis.IDENTITY, Vector3(0, y, 0)))
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.emission_enabled = true
+	m.emission = c * 0.15  # حتى لا تبدو سوداء في الظل
+	st.set_material(m)
+	st.commit(mesh)
+
+static func _cone(top: float, bottom: float, h: float) -> CylinderMesh:
+	var c := CylinderMesh.new()
+	c.top_radius = top
+	c.bottom_radius = bottom
+	c.height = h
+	c.radial_segments = 7
+	c.rings = 0
+	return c
+
+static func _build_trees() -> void:
+	var trunk := Color(0.42, 0.27, 0.14)
+	tree = ArrayMesh.new()  # صنوبر
+	_add(tree, _cone(0.6, 0.8, 4.0), 2.0, trunk)
+	_add(tree, _cone(0.0, 4.5, 6.0), 6.0, Color(0.10, 0.40, 0.18))
+	_add(tree, _cone(0.0, 3.5, 5.0), 9.0, Color(0.14, 0.48, 0.20))
+	_add(tree, _cone(0.0, 2.4, 4.0), 12.0, Color(0.20, 0.56, 0.22))
+	tree2 = ArrayMesh.new()  # شجرة ورقية
+	_add(tree2, _cone(0.6, 0.9, 5.0), 2.5, trunk)
+	var crown := SphereMesh.new()
+	crown.radius = 4.2
+	crown.height = 7.5
+	crown.radial_segments = 8
+	crown.rings = 4
+	_add(tree2, crown, 7.5, Color(0.40, 0.62, 0.16))
+
+static func _windows() -> StandardMaterial3D:
+	if glass == null:
+		var img := Image.create(32, 32, true, Image.FORMAT_RGB8)
+		img.fill(Color(0.82, 0.76, 0.66))
+		img.fill_rect(Rect2i(8, 8, 16, 18), Color(0.16, 0.28, 0.42))
+		img.generate_mipmaps()
+		glass = StandardMaterial3D.new()
+		glass.albedo_texture = ImageTexture.create_from_image(img)
+		glass.uv1_triplanar = true
+		glass.uv1_world_triplanar = true
+		glass.uv1_scale = Vector3.ONE / 7.0
+	return glass
+
+static func _cyl(main: Node3D, r: float, h: float, pos: Vector3, parent: Node3D, c: Color) -> MeshInstance3D:
+	var m := _cone(r, r, h)
+	m.radial_segments = 16
+	return main._part(m, pos, parent, c)
 
 static func in_airfield(x: float, z: float) -> bool:
 	return absf(x) < 180.0 and absf(z) < 900.0
 
 static func decorate(chunk: Node3D, k: Vector2i, size: float, main: Node3D) -> void:
 	if tree == null:
-		tree = _tree()
+		_build_trees()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(k)
 	var places: Array[Transform3D] = []
@@ -38,16 +76,17 @@ static func decorate(chunk: Node3D, k: Vector2i, size: float, main: Node3D) -> v
 			var h: float = main._height(x, z)
 			if h > 14.0 and h < 170.0 and not in_airfield(x, z):
 				places.append(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * rng.randf_range(0.7, 1.5)), Vector3(x, h - 0.5, z)))
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = tree
-	mm.instance_count = places.size()
-	for i in places.size():
-		mm.set_instance_transform(i, places[i])
-	var inst := MultiMeshInstance3D.new()
-	inst.multimesh = mm
-	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	chunk.add_child(inst)
+	for kind in 2:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = tree if kind == 0 else tree2
+		mm.instance_count = places.size() / 2
+		for i in places.size() / 2:
+			mm.set_instance_transform(i, places[i * 2 + kind])
+		var inst := MultiMeshInstance3D.new()
+		inst.multimesh = mm
+		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		chunk.add_child(inst)
 	if rng.randf() > 0.4:
 		return
 	var vx := (k.x + rng.randf()) * size
@@ -58,7 +97,7 @@ static func decorate(chunk: Node3D, k: Vector2i, size: float, main: Node3D) -> v
 		var h: float = main._height(x, z)
 		if h < 12.0 or h > 120.0 or in_airfield(x, z):
 			continue
-		main._part(main._box(Vector3(12, 8, 16)), Vector3(x, h + 3, z), chunk, Color(0.85, 0.8, 0.7))
+		main._part(main._box(Vector3(12, 8, 16)), Vector3(x, h + 3, z), chunk, Color.WHITE).material_override = _windows()
 		var roof := PrismMesh.new()
 		roof.size = Vector3(14, 5, 17)
 		main._part(roof, Vector3(x, h + 9.5, z), chunk, Color(0.65, 0.2, 0.12))
@@ -69,9 +108,13 @@ static func airfield(main: Node3D) -> void:
 	for i in range(-7, 8):
 		main._part(main._box(Vector3(3, 1, 40)), Vector3(0, 12.4, i * 95.0), main, Color.WHITE)
 	for i in 4:
-		main._part(main._box(Vector3(50, 22, 60)), Vector3(110, 23, -200 + i * 90.0), main, Color(0.45, 0.48, 0.5))
-	main._part(main._box(Vector3(12, 55, 12)), Vector3(-100, 39, 0), main, Color(0.8, 0.8, 0.75))
-	main._part(main._box(Vector3(26, 10, 26)), Vector3(-100, 70, 0), main, Color(0.2, 0.4, 0.55))
+		var hangar := _cyl(main, 26.0, 60.0, Vector3(110, 12, -200 + i * 90.0), main, Color(0.55, 0.60, 0.55))
+		hangar.rotation.x = PI / 2  # حظيرة مقوسة
+		main._part(main._box(Vector3(30, 16, 1)), Vector3(110, 20, -169.5 + i * 90.0), main, Color(0.2, 0.22, 0.26))
+	_cyl(main, 6.0, 55.0, Vector3(-100, 39, 0), main, Color(0.85, 0.82, 0.75))
+	_cyl(main, 13.0, 9.0, Vector3(-100, 70, 0), main, Color(0.15, 0.45, 0.62))
+	_cyl(main, 15.0, 2.0, Vector3(-100, 76, 0), main, Color(0.8, 0.2, 0.15))
+	_cyl(main, 0.6, 16.0, Vector3(-100, 85, 0), main, Color(0.3, 0.3, 0.3))
 
 static func sam(main: Node3D, pos: Vector3) -> Node3D:
 	var t := Node3D.new()
@@ -97,7 +140,8 @@ static func city(main: Node3D) -> void:
 				continue
 			var h := rng.randf_range(15.0, 70.0)
 			var tone := rng.randf_range(0.45, 0.8)
-			main._part(main._box(Vector3(28, h + 10, 28)), Vector3(x, ground + h / 2.0 - 5.0, z), main, Color(tone, tone, tone + 0.05))
+			main._part(main._box(Vector3(28, h + 10, 28)), Vector3(x, ground + h / 2.0 - 5.0, z), main, Color.WHITE).material_override = _windows()
+			main._part(main._box(Vector3(20, 3, 20)), Vector3(x, ground + h + 1.5, z), main, Color(tone * 0.6, tone * 0.5, tone * 0.5))
 
 static func target(main: Node3D, pos: Vector3, at_sea: bool) -> Node3D:
 	var t := Node3D.new()
