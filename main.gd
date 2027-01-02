@@ -23,6 +23,8 @@ var burn := 0.0
 var rates := Vector3.ZERO
 var gload := 1.0
 var cockpit := false
+var easy := true
+const World = preload("res://world.gd")
 var sfx = preload("res://sfx.gd").new()
 var puff := GradientTexture2D.new()
 var combat = preload("res://combat.gd").new()
@@ -46,6 +48,8 @@ func _ready() -> void:
 	hud.toggled.connect(_toggle)
 	add_child(menu)
 	add_child(sfx)
+	easy = combat.L.read("easy", true)
+	World.airfield(self)
 	hud.states = [combat.L.read("reflect", false), combat.L.read("rays", true), combat.L.read("blur", true)]
 	_toggle(0, hud.states[0])
 	_toggle(1, hud.states[1])
@@ -95,15 +99,15 @@ func _world() -> void:
 	env.sky = sky
 	env.fog_enabled = true
 	env.fog_density = 0.00025
-	env.fog_light_color = Color(0.95, 0.58, 0.38)
+	env.fog_light_color = Color(0.62, 0.72, 0.86)
 	env.fog_sky_affect = 0.15
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-	sun.rotation_degrees = Vector3(-8, 160, 0)
+	sun.rotation_degrees = Vector3(-38, 150, 0)
 	sun.shadow_enabled = true
 	sun.shadow_blur = 2.0
-	sun.light_color = Color(1.0, 0.66, 0.38)
+	sun.light_color = Color(1.0, 0.94, 0.84)
 	sun.light_energy = 1.4
 	sun.directional_shadow_max_distance = 250.0
 	add_child(sun)
@@ -136,38 +140,56 @@ func _physics_process(delta: float) -> void:
 	throttle = clampf(throttle + i.throttle * 0.6 * delta, 0.0, 1.0)
 	var speed := vel.length()
 	var fwd := -plane.basis.z
-	# ديناميكا هوائية: زاوية هجوم، رفع، سحب، كثافة الهواء
-	var local := plane.basis.inverse() * vel
-	var aoa := atan2(-local.y, -local.z)
-	var rho := exp(-maxf(plane.position.y, 0.0) / 8500.0)
-	var q := rho * speed * speed
-	var cl := clampf(aoa * 4.5, -1.2, 1.6)
-	if absf(aoa) > 0.4:
-		cl *= 0.5
-	var stalled := speed < 60.0 or absf(aoa) > 0.4
-	var lift := clampf(0.0021 * q * cl, -30.0, 88.0)  # محدد 9G
-	var vdir := vel / maxf(speed, 1.0)
-	var authority := clampf(speed / 110.0, 0.2, 1.0)
-	var stick: float = i.pitch
-	if stick > 0.0 and aoa > 0.36:
-		stick = 0.0
-	# ضبط تلقائي يحافظ على مسار الطيران عند ترك العصا
-	var trim := clampf(9.8 * plane.basis.y.y / maxf(0.0021 * q * 4.5, 1.0), -0.1, 0.25)
-	var wanted := Vector3(stick * 1.1 + (trim - aoa) * 2.5 * (1.0 - absf(stick)), -i.yaw * 0.4, -i.roll * 2.8) * authority
-	rates = rates.lerp(wanted, 1.0 - exp(-6.0 * delta))
-	plane.rotate_object_local(Vector3.RIGHT, rates.x * delta)
-	plane.rotate_object_local(Vector3.UP, rates.y * delta)
-	plane.rotate_object_local(Vector3.BACK, rates.z * delta)
-	var thrust: float = throttle * 28.0 * (1.5 if i.boost else 1.0) * sqrt(rho) * combat.stats[0] / 82.0
-	var drag := q * (0.00045 + 0.0009 * cl * cl)
-	var lift_dir := plane.basis.x.cross(vdir).normalized()
-	vel += (-plane.basis.z * thrust + lift_dir * lift - vdir * drag + Vector3.DOWN * 9.8) * delta
-	vel -= plane.basis.x * vel.dot(plane.basis.x) * minf(1.0, 2.0 * delta)
-	var axis := (-plane.basis.z).cross(Vector3.DOWN)
-	if speed < 60.0 and axis.length() > 0.1:
-		plane.rotate(axis.normalized(), 0.6 * delta)
-	gload = lift / 9.8
-	hud.flight = {"g": gload, "aoa": rad_to_deg(aoa), "mach": speed / 340.0}
+	var stalled := false
+	if easy:
+		# تحكم سهل: اسحب نحو الاتجاه الذي تريده، واترك العصا ليستوي الطيران
+		var x: float = clampf(i.roll + i.yaw, -1.0, 1.0)
+		var climb: float = clampf(i.throttle - i.pitch, -1.0, 1.0)
+		if plane.position.y - _surface(plane.position.x, plane.position.z) < 110.0:
+			climb = maxf(climb, 0.6)  # مساعد تفادي الارتطام
+		var e := plane.basis.get_euler()
+		var k := 1.0 - exp(-4.0 * delta)
+		var tilt := lerpf(e.x, climb * 0.6, k)
+		var turn := e.y - x * 0.9 * delta
+		plane.basis = Basis.from_euler(Vector3(tilt, turn, lerpf(e.z, -x * 0.9, k)))
+		speed = lerpf(speed, 230.0 if i.boost else 125.0, 1.0 - exp(-delta))
+		vel = -plane.basis.z * speed
+		throttle = 1.0 if i.boost else 0.6
+		gload = 1.0
+		hud.flight = {"g": gload, "aoa": 0.0, "mach": speed / 340.0}
+	else:
+		# ديناميكا هوائية: زاوية هجوم، رفع، سحب، كثافة الهواء
+		var local := plane.basis.inverse() * vel
+		var aoa := atan2(-local.y, -local.z)
+		var rho := exp(-maxf(plane.position.y, 0.0) / 8500.0)
+		var q := rho * speed * speed
+		var cl := clampf(aoa * 4.5, -1.2, 1.6)
+		if absf(aoa) > 0.4:
+			cl *= 0.5
+		stalled = speed < 60.0 or absf(aoa) > 0.4
+		var lift := clampf(0.0021 * q * cl, -30.0, 88.0)  # محدد 9G
+		var vdir := vel / maxf(speed, 1.0)
+		var authority := clampf(speed / 110.0, 0.2, 1.0)
+		var stick: float = i.pitch
+		if stick > 0.0 and aoa > 0.36:
+			stick = 0.0
+		# ضبط تلقائي يحافظ على مسار الطيران عند ترك العصا
+		var trim := clampf(9.8 * plane.basis.y.y / maxf(0.0021 * q * 4.5, 1.0), -0.1, 0.25)
+		var wanted := Vector3(stick * 1.1 + (trim - aoa) * 2.5 * (1.0 - absf(stick)), -i.yaw * 0.4, -i.roll * 2.8) * authority
+		rates = rates.lerp(wanted, 1.0 - exp(-6.0 * delta))
+		plane.rotate_object_local(Vector3.RIGHT, rates.x * delta)
+		plane.rotate_object_local(Vector3.UP, rates.y * delta)
+		plane.rotate_object_local(Vector3.BACK, rates.z * delta)
+		var thrust: float = throttle * 28.0 * (1.5 if i.boost else 1.0) * sqrt(rho) * combat.stats[0] / 82.0
+		var drag := q * (0.00045 + 0.0009 * cl * cl)
+		var lift_dir := plane.basis.x.cross(vdir).normalized()
+		vel += (-plane.basis.z * thrust + lift_dir * lift - vdir * drag + Vector3.DOWN * 9.8) * delta
+		vel -= plane.basis.x * vel.dot(plane.basis.x) * minf(1.0, 2.0 * delta)
+		var axis := (-plane.basis.z).cross(Vector3.DOWN)
+		if speed < 60.0 and axis.length() > 0.1:
+			plane.rotate(axis.normalized(), 0.6 * delta)
+		gload = lift / 9.8
+		hud.flight = {"g": gload, "aoa": rad_to_deg(aoa), "mach": speed / 340.0}
 	plane.position += vel * delta
 	plane.basis = plane.basis.orthonormalized()
 	if plane.position.y < _surface(plane.position.x, plane.position.z) + 3.0:
@@ -222,7 +244,8 @@ func _init_terrain() -> void:
 
 func _height(x: float, z: float) -> float:
 	var v := noise.get_noise_2d(x, z) + 0.12
-	return pow(maxf(v, 0.0), 2.0) * 650.0 + minf(v, 0.0) * 250.0 + 8.0
+	var flat := smoothstep(150.0, 450.0, absf(x)) + smoothstep(850.0, 1200.0, absf(z))
+	return lerpf(12.0, pow(maxf(v, 0.0), 2.0) * 650.0 + minf(v, 0.0) * 250.0 + 8.0, minf(flat, 1.0))
 
 func _stream(budget: int) -> void:
 	var here := Vector2i(floori(plane.position.x / CHUNK), floori(plane.position.z / CHUNK))
@@ -245,8 +268,8 @@ func _chunk(k: Vector2i) -> MeshInstance3D:
 		for x in CELLS + 1:
 			var p := Vector2(k.x * CHUNK + x * step, k.y * CHUNK + z * step)
 			var h := _height(p.x, p.y)
-			var c := Color(0.76, 0.66, 0.44).lerp(Color(0.25, 0.33, 0.13), smoothstep(10.0, 25.0, h))
-			c = c.lerp(Color(0.45, 0.35, 0.26), smoothstep(40.0, 160.0, h))
+			var c := Color(0.76, 0.66, 0.44).lerp(Color(0.16, 0.34, 0.1), smoothstep(10.0, 25.0, h))
+			c = c.lerp(Color(0.45, 0.35, 0.26), smoothstep(150.0, 240.0, h))
 			# إطباق محيطي مخبوز: المنخفضات أغمق
 			var around := (_height(p.x + 90, p.y) + _height(p.x - 90, p.y) + _height(p.x, p.y + 90) + _height(p.x, p.y - 90)) / 4.0
 			var ao := clampf(1.0 - (around - h) * 0.03, 0.45, 1.0)
@@ -264,6 +287,7 @@ func _chunk(k: Vector2i) -> MeshInstance3D:
 	m.mesh = st.commit()
 	m.material_override = land
 	add_child(m)
+	World.decorate(m, k, CHUNK, self)
 	return m
 
 func _effects() -> void:

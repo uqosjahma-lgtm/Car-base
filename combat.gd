@@ -44,15 +44,11 @@ func setup(m: Node3D) -> void:
 func _ground() -> void:
 	var x := player.position.x + randf_range(-900, 900)
 	var z := player.position.z - randf_range(900, 1800)
-	for k in 30:
-		if main._height(x, z) > main.SEA + 4.0:
-			break
-		x = player.position.x + randf_range(-900, 900)
-		z = player.position.z - randf_range(900, 2800)
-	var t: Node3D = main._part(main._box(Vector3(14, 10, 14)), Vector3(x, main._surface(x, z) + 5.0, z), main, Color(0.85, 0.08, 0.05))
+	var at_sea: bool = main._height(x, z) < main.SEA - 2.0
+	var t: Node3D = main.World.target(main, Vector3(x, main._surface(x, z) + 5.0, z), at_sea)
 	t.add_to_group("ground")
 	# عمود أحمر يدل على مكان الهدف
-	var beam: Node3D = main._part(main._box(Vector3(3, 120, 3)), Vector3(0, 65, 0), t, Color(1.0, 0.1, 0.05))
+	var beam: Node3D = main._part(main._box(Vector3(1.5, 90, 1.5)), Vector3(0, 60, 0), t, Color(1.0, 0.1, 0.05))
 	beam.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
 func _box(n: Node, x: Transform3D) -> AABB:

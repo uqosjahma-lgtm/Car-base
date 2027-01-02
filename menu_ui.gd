@@ -28,11 +28,11 @@ func _missions() -> void:
 
 func _settings() -> void:
 	_clear()
-	var rows := [["shadows", "SHADOWS", true], ["rays", "SUN RAYS", true], ["blur", "MOTION BLUR", true], ["reflect", "REFLECTIONS", false]]
+	var rows := [["easy", "EASY CONTROLS", true], ["shadows", "SHADOWS", true], ["rays", "SUN RAYS", true], ["blur", "MOTION BLUR", true], ["reflect", "REFLECTIONS", false]]
 	for i in rows.size():
 		var r: Array = rows[i]
 		var on: bool = L.read(r[0], r[2])
-		button("%s: %s" % [r[1], "ON" if on else "OFF"], Vector2(500, 220 + i * 85), Vector2(330, 70), _flip.bind(r[0], not on), on, panel)
+		button("%s: %s" % [r[1], "ON" if on else "OFF"], Vector2(500, 220 + i * 65), Vector2(330, 58), _flip.bind(r[0], not on), on, panel)
 	for i in 2:
 		var key: String = ["sens", "volume"][i]
 		label(["SENSITIVITY", "VOLUME"][i], Vector2(500, 560 + i * 70), 24, panel)
