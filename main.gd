@@ -51,7 +51,7 @@ func _ready() -> void:
 	add_child(sfx)
 	easy = combat.L.read("easy", true)
 	World.airfield(self)
-	hud.states = [combat.L.read("reflect", false), combat.L.read("rays", true), combat.L.read("blur", true)]
+	hud.states = [combat.L.read("reflect", false), combat.L.read("rays", true), combat.L.read("blur2", false)]
 	_toggle(0, hud.states[0])
 	_toggle(1, hud.states[1])
 	sun.shadow_enabled = combat.L.read("shadows", true)
@@ -97,11 +97,11 @@ func _world() -> void:
 	sm.set_shader_parameter("noise", n3)
 	sky.sky_material = sm
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.15
+	env.tonemap_exposure = 0.9
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.fog_enabled = true
-	env.fog_density = 0.00025
+	env.fog_density = 0.00008
 	env.fog_light_color = Color(0.62, 0.72, 0.86)
 	env.fog_sky_affect = 0.15
 	var we := WorldEnvironment.new()

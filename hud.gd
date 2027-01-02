@@ -3,7 +3,7 @@ extends CanvasLayer
 signal toggled(id: int, on: bool)
 
 const NAMES := ["REFLECT", "RAYS", "BLUR"]
-var states := [false, true, true]
+var states := [false, true, false]
 var fingers := {}  # finger -> {role, start, pos}
 var data := {"spd": 0.0, "alt": 0.0, "b": Basis.IDENTITY, "thr": 0.0, "stall": false}
 var draw := Control.new()
@@ -30,13 +30,6 @@ void fragment() {
 	vec3 c = vec3(0.0);
 	for (int i = 0; i < 4; i++) c += texture(screen, SCREEN_UV - d * float(i)).rgb;
 	c /= 4.0;
-	// وهج خفيف حول المناطق الساطعة
-	vec3 glow = vec3(0.0);
-	for (int i = 0; i < 8; i++) {
-		float an = float(i) * 0.785;
-		glow += max(texture(screen, SCREEN_UV + vec2(cos(an) * 0.006, sin(an) * 0.011)).rgb - 0.8, vec3(0.0));
-	}
-	c += glow * 0.35;
 	if (rays > 0.0) {
 		vec2 step_uv = (sun - SCREEN_UV) / 16.0;
 		float light = 0.0;
@@ -223,4 +216,4 @@ func _flight_hud(s: Vector2, b: Basis) -> void:
 
 func set_sun(uv: Vector2, ahead: bool) -> void:
 	fx.set_shader_parameter("sun", uv)
-	fx.set_shader_parameter("rays", 0.3 if ahead and states[1] else 0.0)
+	fx.set_shader_parameter("rays", 0.18 if ahead and states[1] else 0.0)

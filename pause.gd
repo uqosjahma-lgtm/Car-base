@@ -60,4 +60,4 @@ func _graphics(on: bool, i: int) -> void:
 	var hud = get_parent().hud
 	hud.states[i] = on
 	hud.toggled.emit(i, on)
-	L.write(["reflect", "rays", "blur"][i], on)
+	L.write(["reflect", "rays", "blur2"][i], on)

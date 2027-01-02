@@ -11,7 +11,7 @@ void fragment() {
 	NORMAL_MAP = (a + b) * 0.5;
 	NORMAL_MAP_DEPTH = 0.8;
 	ALBEDO = vec3(0.01, 0.22, 0.38);
-	ROUGHNESS = 0.08;
+	ROUGHNESS = 0.3;  // انعكاس أهدأ بلا توهج
 	// عمق الماء: رغوة وشفافية عند الشاطئ
 	vec4 scene = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, texture(depth, SCREEN_UV).r * 2.0 - 1.0, 1.0);
 	float deep = VERTEX.z - scene.z / scene.w;

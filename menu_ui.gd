@@ -44,7 +44,7 @@ func _missions() -> void:
 
 func _settings() -> void:
 	_clear()
-	var rows := [["easy", "EASY CONTROLS", true], ["shadows", "SHADOWS", true], ["rays", "SUN RAYS", true], ["blur", "MOTION BLUR", true], ["reflect", "REFLECTIONS", false]]
+	var rows := [["easy", "EASY CONTROLS", true], ["shadows", "SHADOWS", true], ["rays", "SUN RAYS", true], ["blur2", "MOTION BLUR", false], ["reflect", "REFLECTIONS", false]]
 	for i in rows.size():
 		var r: Array = rows[i]
 		var on: bool = L.read(r[0], r[2])
