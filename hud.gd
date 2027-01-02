@@ -8,9 +8,10 @@ var fingers := {}  # finger -> {role, start, pos}
 var data := {"spd": 0.0, "alt": 0.0, "b": Basis.IDENTITY, "thr": 0.0, "stall": false}
 var draw := Control.new()
 var ammo := 8
+var flight := {}
 var cd := 0.0
 var info := {}
-const EXTRA := {"flare": Vector2(-470, -370), "wpn": Vector2(-290, -540)}
+const EXTRA := {"cam": Vector2(-470, -540), "flare": Vector2(-470, -370), "wpn": Vector2(-290, -540)}
 var fx := ShaderMaterial.new()
 
 func _ready() -> void:
@@ -91,7 +92,7 @@ func _key(a: Key, b: Key) -> float:
 	return float(Input.is_key_pressed(b)) - float(Input.is_key_pressed(a))
 
 func read_input() -> Dictionary:
-	var r := {"yaw": _key(KEY_A, KEY_D), "throttle": _key(KEY_S, KEY_W), "roll": _key(KEY_LEFT, KEY_RIGHT), "pitch": _key(KEY_UP, KEY_DOWN), "boost": Input.is_key_pressed(KEY_SPACE), "fire": Input.is_key_pressed(KEY_F), "flare": Input.is_key_pressed(KEY_G), "wpn": Input.is_key_pressed(KEY_Q), "jet": Input.is_key_pressed(KEY_J)}
+	var r := {"yaw": _key(KEY_A, KEY_D), "throttle": _key(KEY_S, KEY_W), "roll": _key(KEY_LEFT, KEY_RIGHT), "pitch": _key(KEY_UP, KEY_DOWN), "boost": Input.is_key_pressed(KEY_SPACE), "fire": Input.is_key_pressed(KEY_F), "cam": Input.is_key_pressed(KEY_C), "flare": Input.is_key_pressed(KEY_G), "wpn": Input.is_key_pressed(KEY_Q), "jet": Input.is_key_pressed(KEY_J)}
 	for f in fingers.values():
 		var v: Vector2 = ((f.pos - f.start) / 100.0).limit_length(1.0)
 		if f.role == "left":
@@ -110,7 +111,7 @@ func read_input() -> Dictionary:
 
 func show_data(spd: float, alt: float, b: Basis, thr: float, stall: bool) -> void:
 	data = {"spd": spd, "alt": alt, "b": b, "thr": thr, "stall": stall}
-	fx.set_shader_parameter("blur", clampf(spd / 1000.0, 0.0, 1.0) * 0.03 if states[2] else 0.0)
+	fx.set_shader_parameter("blur", clampf(spd / 1000.0, 0.0, 1.0) * 0.012 if states[2] else 0.0)
 	draw.queue_redraw()
 
 func set_sun(uv: Vector2, ahead: bool) -> void:
@@ -127,17 +128,7 @@ func _paint() -> void:
 	_text(Vector2(24, 130), "THR %d%%" % (data.thr * 100))
 	if data.stall:
 		_text(Vector2(s.x / 2 - 50, 60), "STALL", Color.RED)
-	# الأفق الصناعي
-	var b: Basis = data.b
-	var c := Vector2(s.x / 2, s.y - 110)
-	var roll := atan2(b.x.y, b.y.y)
-	var off := clampf(asin(clampf(-b.z.y, -1.0, 1.0)) * 90.0, -70.0, 70.0)
-	var dir := Vector2.from_angle(roll)
-	var mid := c + dir.orthogonal() * -off
-	var half := sqrt(8100.0 - off * off)
-	draw.draw_circle(c, 90, Color(0, 0, 0, 0.45))
-	draw.draw_line(mid - dir * half, mid + dir * half, Color.GREEN, 4)
-	draw.draw_line(c - Vector2(30, 0), c + Vector2(30, 0), Color.YELLOW, 4)
+	_flight_hud(s, data.b)
 	for f in fingers.values():
 		if f.role == "left" or f.role == "right":
 			draw.draw_arc(f.start, 100, 0, TAU, 32, Color(1, 1, 1, 0.5), 3)
@@ -152,7 +143,7 @@ func _paint() -> void:
 		_text(Vector2(24, 210), "HP %d   KILLS %s" % [info.hp, info.kills])
 		for k in EXTRA:
 			draw.draw_circle(s + EXTRA[k], 70, Color(0, 0, 0, 0.5))
-			var label: String = {"flare": "FLARE %d" % info.fl, "wpn": "WPN"}[k]
+			var label: String = {"flare": "FLARE %d" % info.fl, "wpn": "WPN", "cam": "CAM"}[k]
 			_text(s + EXTRA[k] + Vector2(-55, 10), label)
 		for m in info.marks:
 			var col: Color = [Color.WHITE, Color.YELLOW, Color.RED, Color.ORANGE][m[2]]
@@ -167,3 +158,30 @@ func _paint() -> void:
 	for i in 3:
 		draw.draw_rect(_toggle_rect(i), Color(0.1, 0.6, 0.2, 0.7) if states[i] else Color(0, 0, 0, 0.5))
 		_text(_toggle_rect(i).position + Vector2(12, 40), NAMES[i])
+
+func _flight_hud(s: Vector2, b: Basis) -> void:
+	var green := Color(0.3, 1.0, 0.45, 0.85)
+	var c := s / 2.0
+	var roll := atan2(b.x.y, b.y.y)
+	var pitch := rad_to_deg(asin(clampf(-b.z.y, -1.0, 1.0)))
+	var heading := fposmod(rad_to_deg(atan2(-b.z.x, b.z.z)), 360.0)
+	var right := Vector2.from_angle(roll)
+	var down := Vector2(-right.y, right.x)
+	# سلم الميلان
+	for deg in range(-80, 90, 10):
+		var off: float = (pitch - deg) * 10.0
+		if absf(off) < 190.0:
+			var mid := c + down * off
+			var gap := 40.0 if deg != 0 else 25.0
+			var wide := 110.0 if deg != 0 else 220.0
+			draw.draw_line(mid - right * wide, mid - right * gap, green, 2)
+			draw.draw_line(mid + right * gap, mid + right * wide, green, 2)
+			if deg != 0:
+				_text(mid + right * (wide + 8.0), str(deg), green)
+	draw.draw_arc(c, 9, 0, TAU, 16, green, 2)
+	draw.draw_line(c + Vector2(9, 0), c + Vector2(28, 0), green, 2)
+	draw.draw_line(c - Vector2(9, 0), c - Vector2(28, 0), green, 2)
+	_text(Vector2(c.x - 40, 110), "%03d" % int(heading), green)
+	if flight:
+		_text(Vector2(24, s.y - 120), "G %.1f   AOA %.0f" % [flight.g, flight.aoa], green)
+		_text(Vector2(24, s.y - 80), "MACH %.2f" % flight.mach, green)

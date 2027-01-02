@@ -6,6 +6,7 @@ const L = preload("res://loadout.gd")
 var slots: Array = [0, 2, 3, 4]
 var goal := 3
 var sens := 1.0
+var warned := false
 var stats: Array = []
 var main: Node3D
 var player: Node3D
@@ -183,6 +184,8 @@ func _pressed(i: Dictionary, key: String) -> bool:
 func tick(i: Dictionary, delta: float) -> void:
 	cool -= delta
 	flare_cool -= delta
+	if _pressed(i, "cam"):
+		main.cockpit = not main.cockpit
 	if _pressed(i, "wpn"):
 		weapon = (weapon + 1) % 4
 		lock = 0.0
@@ -249,6 +252,8 @@ func tick(i: Dictionary, delta: float) -> void:
 		ammo[weapon] -= 1
 		cool = w[8]
 		wing = -wing
+		if w[1] != "":
+			main.sfx.play("launch")
 		if w[1] == "":
 			_gun()
 			_info(marks, w, locked, warn)
@@ -262,6 +267,7 @@ func tick(i: Dictionary, delta: float) -> void:
 	_info(marks, w, locked, warn)
 
 func _info(marks: Array, w: Array, locked: bool, warn: bool) -> void:
+	warned = warn
 	for mk in marks:
 		if mk[2] == target:
 			mk[2] = 2 if locked else 1

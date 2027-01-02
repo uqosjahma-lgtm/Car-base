@@ -13,13 +13,17 @@ var mirror_cam := Camera3D.new()
 const SEA := 6.0
 var chunks := {}  # Vector2i -> MeshInstance3D
 const CHUNK := 1600.0
-const CELLS := 32
+const CELLS := 48
 var sun := DirectionalLight3D.new()
 const Trail = preload("res://trail.gd")
 const Missile = preload("res://missile.tscn")
 var flames: Array = []  # [MeshInstance3D, nozzle, base_length]
 var ribbons: Array = []  # [trail, local_offset]
 var burn := 0.0
+var rates := Vector3.ZERO
+var gload := 1.0
+var cockpit := false
+var sfx = preload("res://sfx.gd").new()
 var puff := GradientTexture2D.new()
 var combat = preload("res://combat.gd").new()
 var menu = preload("res://pause.gd").new()
@@ -41,6 +45,7 @@ func _ready() -> void:
 	_reset()
 	hud.toggled.connect(_toggle)
 	add_child(menu)
+	add_child(sfx)
 	hud.states = [combat.L.read("reflect", false), combat.L.read("rays", true), combat.L.read("blur", true)]
 	_toggle(0, hud.states[0])
 	_toggle(1, hud.states[1])
@@ -131,21 +136,38 @@ func _physics_process(delta: float) -> void:
 	throttle = clampf(throttle + i.throttle * 0.6 * delta, 0.0, 1.0)
 	var speed := vel.length()
 	var fwd := -plane.basis.z
-	var authority := clampf(speed / 100.0, 0.2, 1.0)
-	var aoa := fwd.angle_to(vel.normalized())
-	var stalled := speed < 55.0 or aoa > 0.45
-	plane.rotate_object_local(Vector3.RIGHT, i.pitch * 1.1 * authority * delta)
-	plane.rotate_object_local(Vector3.BACK, -i.roll * 2.2 * authority * delta)
-	plane.rotate_object_local(Vector3.UP, -i.yaw * 0.5 * authority * delta)
-	# البنك يولّد انعطافاً
-	plane.rotate_y(plane.basis.x.y * 0.5 * authority * delta)
-	var lift := clampf(speed / 90.0, 0.0, 1.0) * (0.35 if stalled else 1.0)
-	vel = vel.lerp(fwd * speed, clampf(2.0 * lift * delta, 0.0, 1.0))
-	var thrust: float = throttle * 40.0 * combat.stats[0] / 82.0 * (1.8 if i.boost else 1.0)
-	vel += (fwd * thrust + Vector3.DOWN * 9.8 * (1.0 - lift) + Vector3.DOWN * fwd.y * 9.8) * delta
-	vel -= vel * vel.length() * 0.00064 * delta
-	if stalled and fwd.y > -0.7:
-		plane.rotate(fwd.cross(Vector3.DOWN).normalized(), 0.5 * delta)
+	# ديناميكا هوائية: زاوية هجوم، رفع، سحب، كثافة الهواء
+	var local := plane.basis.inverse() * vel
+	var aoa := atan2(-local.y, -local.z)
+	var rho := exp(-maxf(plane.position.y, 0.0) / 8500.0)
+	var q := rho * speed * speed
+	var cl := clampf(aoa * 4.5, -1.2, 1.6)
+	if absf(aoa) > 0.4:
+		cl *= 0.5
+	var stalled := speed < 60.0 or absf(aoa) > 0.4
+	var lift := clampf(0.0021 * q * cl, -30.0, 88.0)  # محدد 9G
+	var vdir := vel / maxf(speed, 1.0)
+	var authority := clampf(speed / 110.0, 0.2, 1.0)
+	var stick: float = i.pitch
+	if stick > 0.0 and aoa > 0.36:
+		stick = 0.0
+	# ضبط تلقائي يحافظ على مسار الطيران عند ترك العصا
+	var trim := clampf(9.8 * plane.basis.y.y / maxf(0.0021 * q * 4.5, 1.0), -0.1, 0.25)
+	var wanted := Vector3(stick * 1.1 + (trim - aoa) * 2.5 * (1.0 - absf(stick)), -i.yaw * 0.4, -i.roll * 2.8) * authority
+	rates = rates.lerp(wanted, 1.0 - exp(-6.0 * delta))
+	plane.rotate_object_local(Vector3.RIGHT, rates.x * delta)
+	plane.rotate_object_local(Vector3.UP, rates.y * delta)
+	plane.rotate_object_local(Vector3.BACK, rates.z * delta)
+	var thrust: float = throttle * 28.0 * (1.5 if i.boost else 1.0) * sqrt(rho) * combat.stats[0] / 82.0
+	var drag := q * (0.00045 + 0.0009 * cl * cl)
+	var lift_dir := plane.basis.x.cross(vdir).normalized()
+	vel += (-plane.basis.z * thrust + lift_dir * lift - vdir * drag + Vector3.DOWN * 9.8) * delta
+	vel -= plane.basis.x * vel.dot(plane.basis.x) * minf(1.0, 2.0 * delta)
+	var axis := (-plane.basis.z).cross(Vector3.DOWN)
+	if speed < 60.0 and axis.length() > 0.1:
+		plane.rotate(axis.normalized(), 0.6 * delta)
+	gload = lift / 9.8
+	hud.flight = {"g": gload, "aoa": rad_to_deg(aoa), "mach": speed / 340.0}
 	plane.position += vel * delta
 	plane.basis = plane.basis.orthonormalized()
 	if plane.position.y < _surface(plane.position.x, plane.position.z) + 3.0:
@@ -159,6 +181,11 @@ func _physics_process(delta: float) -> void:
 	var offset := cam.position - (plane.position - vel * delta)
 	cam.position = plane.position + offset.lerp(target - plane.position, 1.0 - exp(-6.0 * delta))
 	cam.look_at(plane.position + fwd * 20.0, plane.basis.y)
+	if cockpit:
+		cam.position = plane.position - plane.basis.z * 4.0 + plane.basis.y * 1.8
+		cam.basis = plane.basis
+	combat.model.visible = not cockpit
+	sfx.update(throttle, i.boost, combat.warned)
 	cam.fov = lerpf(cam.fov, 85.0 if i.boost else 70.0, 3.0 * delta)
 	var far: Vector3 = cam.position + sun.basis.z * 1000.0
 	var uv: Vector2 = cam.unproject_position(far) / get_viewport().get_visible_rect().size
@@ -300,6 +327,8 @@ func _update_effects(boost: bool, delta: float) -> void:
 		r[0].push(plane.transform * r[1])
 
 func explode(at: Vector3) -> void:
+	if at.distance_to(plane.position) < 2500.0:
+		sfx.play("boom")
 	var q := QuadMesh.new()
 	q.size = Vector2(9, 9)
 	var m := _mat(Color.WHITE)
