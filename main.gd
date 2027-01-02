@@ -42,7 +42,7 @@ func _ready() -> void:
 	add_child(plane)
 	_effects()
 	add_child(cam)
-	cam.near = 1.0  # يمنع ارتعاش الماء مع الأرض
+	cam.near = 2.0  # يمنع ارتعاش الماء مع الأرض
 	cam.far = 8000.0
 	cam.current = true
 	_reset()
@@ -269,6 +269,7 @@ func _chunk(k: Vector2i) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
 	m.mesh = st.commit()
 	m.material_override = land
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # يمنع خطوط الظل المتحركة
 	add_child(m)
 	World.decorate(m, k, CHUNK, self)
 	return m
