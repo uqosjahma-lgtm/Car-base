@@ -108,7 +108,7 @@ static func target(main: Node3D, pos: Vector3, at_sea: bool) -> Node3D:
 	# مجسم حقيقي إن وُجد، وإلا الشكل البسيط
 	var file := "res://ship.glb" if at_sea else "res://tank.glb"
 	if ResourceLoader.exists(file):
-		_model(t, file, 90.0 if at_sea else 16.0, -7.0 if at_sea else -5.0)
+		_model(t, file, 110.0 if at_sea else 16.0, -11.7 if at_sea else -5.0)
 		return t
 	if at_sea:  # سفينة
 		main._part(main._box(Vector3(14, 8, 60)), Vector3(0, -2, 0), t, grey)
