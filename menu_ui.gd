@@ -2,10 +2,26 @@ extends "res://ui_base.gd"
 var panel := Control.new()
 
 func _ready() -> void:
-	build(false)
+	get_tree().paused = false
 	var jet: int = L.read("jet", 0)
-	show_jet(jet)
-	holder.position.x = 7
+	add_child(ui)
+	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# الخلفية تغطي الشاشة دون تمطيط، ومحاذاتها لليسار
+	var bg := TextureRect.new()
+	bg.texture = load("res://menu_bg.jpg")
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	var view := get_viewport().get_visible_rect().size
+	var full := bg.texture.get_size()
+	bg.size = full * maxf(view.x / full.x, view.y / full.y)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(bg)
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.05, 0.06, 0.08, 0.82)
+	box.set_corner_radius_all(6)
+	var theme := Theme.new()
+	for state in ["normal", "hover", "pressed"]:
+		theme.set_stylebox(state, "Button", box)
+	ui.theme = theme
 	label("JET STRIKE", Vector2(50, 25), 72)
 	label("AIR COMBAT", Vector2(55, 110), 30)
 	label("PILOT: VIPER   CREDITS: %d" % L.read("credits", 0), Vector2(55, 170), 24)
