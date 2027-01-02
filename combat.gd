@@ -45,7 +45,11 @@ func _ground() -> void:
 	var x := player.position.x + randf_range(-900, 900)
 	var z := player.position.z - randf_range(900, 1800)
 	var at_sea: bool = main._height(x, z) < main.SEA - 2.0
-	var t: Node3D = main.World.target(main, Vector3(x, main._surface(x, z) + 5.0, z), at_sea)
+	var sam := not at_sea and randf() < 0.4
+	var pos := Vector3(x, main._surface(x, z) + 5.0, z)
+	var t: Node3D = main.World.sam(main, pos) if sam else main.World.target(main, pos, at_sea)
+	if sam:
+		t.set_meta("sam", randf_range(5.0, 9.0))
 	t.add_to_group("ground")
 	# عمود أحمر يدل على مكان الهدف
 	var beam: Node3D = main._part(main._box(Vector3(1.5, 90, 1.5)), Vector3(0, 60, 0), t, Color(1.0, 0.1, 0.05))
@@ -228,6 +232,19 @@ func tick(i: Dictionary, delta: float) -> void:
 			best = g
 		if not main.cam.is_position_behind(g.position):
 			marks.append([main.cam.unproject_position(g.position), int(d.length()), g])
+	# الدفاعات الجوية تطلق عليك صواريخ حرارية: استخدم الفلير
+	for g in get_tree().get_nodes_in_group("ground"):
+		if not g.has_meta("sam"):
+			continue
+		var wait: float = g.get_meta("sam") - delta
+		var to: Vector3 = player.position - g.position
+		if wait <= 0.0 and to.length() < 1800.0:
+			wait = 12.0
+			var m := _launch(g, "R-27_*", player, to.normalized() * 110.0, Vector3(0, 10, 0))
+			m.hostile = true
+			m.turn = 0.8
+			m.top = 330.0
+		g.set_meta("sam", wait)
 	if best != target:
 		target = best
 		lock = 0.0
